@@ -30,18 +30,24 @@ function saveBookings(bookings) {
 }
 
 // Send email notification
-async function sendNotificationEmail(booking, workshopTitle) {
+async function sendNotificationEmail(booking, workshopTitle, totalParticipants) {
   const postData = JSON.stringify({
     userName: booking.name,
     userEmail: booking.email,
     workshopTitle: workshopTitle,
     workshopId: booking.workshopId,
-    totalParticipants: 1 // Will be updated with actual count
+    totalParticipants: totalParticipants || 1
   });
 
   return new Promise((resolve) => {
+    const isProduction = process.env.SITE_URL?.includes('julieannbrown.com.au');
+    const hostname = isProduction 
+      ? process.env.SITE_URL?.split('//')[1] || 'www.julieannbrown.com.au'
+      : 'localhost:9999';
+    
     const options = {
-      hostname: process.env.SITE_URL?.split('//')[1] || 'localhost',
+      hostname: hostname,
+      port: isProduction ? 443 : 9999,
       path: '/.netlify/functions/send-booking-email',
       method: 'POST',
       headers: {
@@ -54,12 +60,13 @@ async function sendNotificationEmail(booking, workshopTitle) {
       let data = '';
       res.on('data', (chunk) => { data += chunk; });
       res.on('end', () => {
+        console.log('Email function response:', res.statusCode, data);
         resolve(res.statusCode === 200);
       });
     });
 
     req.on('error', (err) => {
-      console.error('Error sending notification:', err);
+      console.error('Error sending notification email:', err.message);
       resolve(false);
     });
 
