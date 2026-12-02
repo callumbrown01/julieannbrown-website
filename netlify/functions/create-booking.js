@@ -123,6 +123,64 @@ exports.handler = async (event) => {
     };
   }
 
+  // Handle POST - create booking
+  if (event.httpMethod === 'POST') {
+    try {
+      const { name, email, workshopId, workshopTitle, price } = JSON.parse(event.body);
+
+      if (!name || !email || !workshopId || !workshopTitle || !price) {
+        return {
+          statusCode: 400,
+          headers: { 'Access-Control-Allow-Origin': '*' },
+          body: JSON.stringify({ error: 'Missing required fields' })
+        };
+      }
+
+      // Create Stripe checkout session
+      const session = await createStripeCheckout(email, workshopId, workshopTitle, price, name);
+
+      // Store temporary booking (pending payment)
+      const bookings = getBookings();
+      if (!bookings[workshopId]) {
+        bookings[workshopId] = [];
+      }
+
+      const booking = {
+        id: session.id,
+        name: name,
+        email: email,
+        status: 'pending_payment',
+        stripeSessionId: session.id,
+        createdAt: new Date().toISOString(),
+        workshopTitle: workshopTitle
+      };
+
+      bookings[workshopId].push(booking);
+      saveBookings(bookings);
+
+      return {
+        statusCode: 200,
+        headers: { 'Access-Control-Allow-Origin': '*' },
+        body: JSON.stringify({
+          success: true,
+          checkoutUrl: session.url,
+          message: 'Redirect to Stripe checkout'
+        })
+      };
+    } catch (error) {
+      console.error('Error creating booking:', error.message, error);
+      return {
+        statusCode: 500,
+        headers: { 'Access-Control-Allow-Origin': '*' },
+        body: JSON.stringify({
+          success: false,
+          error: error.message || 'Error creating booking. Please ensure Stripe is configured in Netlify environment variables.'
+        })
+      };
+    }
+  }
+
+  // Handle GET - retrieve bookings
   if (event.httpMethod === 'GET') {
     // Get bookings for a workshop
     const { workshop } = event.queryStringParameters || {};
@@ -145,65 +203,10 @@ exports.handler = async (event) => {
     };
   }
 
-  if (event.httpMethod !== 'POST') {
-    return {
-      statusCode: 405,
-      headers: { 'Access-Control-Allow-Origin': '*' },
-      body: JSON.stringify({ error: 'Method not allowed' })
-    };
-  }
-
-  try {
-    const { name, email, workshopId, workshopTitle, price } = JSON.parse(event.body);
-
-    if (!name || !email || !workshopId || !workshopTitle || !price) {
-      return {
-        statusCode: 400,
-        headers: { 'Access-Control-Allow-Origin': '*' },
-        body: JSON.stringify({ error: 'Missing required fields' })
-      };
-    }
-
-    // Create Stripe checkout session
-    const session = await createStripeCheckout(email, workshopId, workshopTitle, price, name);
-
-    // Store temporary booking (pending payment)
-    const bookings = getBookings();
-    if (!bookings[workshopId]) {
-      bookings[workshopId] = [];
-    }
-
-    const booking = {
-      id: session.id,
-      name: name,
-      email: email,
-      status: 'pending_payment',
-      stripeSessionId: session.id,
-      createdAt: new Date().toISOString(),
-      workshopTitle: workshopTitle
-    };
-
-    bookings[workshopId].push(booking);
-    saveBookings(bookings);
-
-    return {
-      statusCode: 200,
-      headers: { 'Access-Control-Allow-Origin': '*' },
-      body: JSON.stringify({
-        success: true,
-        checkoutUrl: session.url,
-        message: 'Redirect to Stripe checkout'
-      })
-    };
-  } catch (error) {
-    console.error('Error creating booking:', error.message, error);
-    return {
-      statusCode: 500,
-      headers: { 'Access-Control-Allow-Origin': '*' },
-      body: JSON.stringify({
-        success: false,
-        error: error.message || 'Error creating booking. Please ensure Stripe is configured in Netlify environment variables.'
-      })
-    };
-  }
+  // Method not allowed
+  return {
+    statusCode: 405,
+    headers: { 'Access-Control-Allow-Origin': '*' },
+    body: JSON.stringify({ error: 'Method not allowed' })
+  };
 };
