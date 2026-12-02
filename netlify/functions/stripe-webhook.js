@@ -1,7 +1,7 @@
-const https = require('https');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const nodemailer = require('nodemailer');
 
 const BOOKINGS_FILE = path.join(__dirname, '../../data/bookings.json');
 
@@ -50,50 +50,89 @@ function saveBookings(bookings) {
   fs.writeFileSync(BOOKINGS_FILE, JSON.stringify(bookings, null, 2), 'utf-8');
 }
 
-// Send email notification
-async function sendNotificationEmail(booking, workshopTitle, totalParticipants) {
-  const postData = JSON.stringify({
-    userName: booking.name,
-    userEmail: booking.email,
-    workshopTitle: workshopTitle,
-    workshopId: booking.workshopId,
-    totalParticipants: totalParticipants || 1
-  });
+// Send email directly (call email function inline)
+async function sendBookingEmails(userName, userEmail, workshopTitle, workshopId, totalParticipants) {
+  const smtpHost = process.env.GODADDY_SMTP_HOST || 'smtp.godaddy.com';
+  const smtpPort = parseInt(process.env.GODADDY_SMTP_PORT) || 465;
+  const fromEmail = process.env.GODADDY_EMAIL || 'noreply@julieannbrown.com.au';
+  const fromPassword = process.env.GODADDY_PASSWORD;
 
-  return new Promise((resolve) => {
-    const isProduction = process.env.SITE_URL?.includes('julieannbrown.com.au');
-    const hostname = isProduction 
-      ? process.env.SITE_URL?.split('//')[1] || 'www.julieannbrown.com.au'
-      : 'localhost:9999';
-    
-    const options = {
-      hostname: hostname,
-      port: isProduction ? 443 : 9999,
-      path: '/.netlify/functions/send-booking-email',
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Content-Length': Buffer.byteLength(postData)
+  if (!fromPassword) {
+    console.warn('GODADDY_PASSWORD not configured - skipping email');
+    return false;
+  }
+
+  try {
+    const transporter = nodemailer.createTransport({
+      host: smtpHost,
+      port: smtpPort,
+      secure: true,
+      auth: {
+        user: fromEmail,
+        pass: fromPassword
       }
-    };
-
-    const req = https.request(options, (res) => {
-      let data = '';
-      res.on('data', (chunk) => { data += chunk; });
-      res.on('end', () => {
-        console.log('Email function response:', res.statusCode, data);
-        resolve(res.statusCode === 200);
-      });
     });
 
-    req.on('error', (err) => {
-      console.error('Error sending notification email:', err.message);
-      resolve(false);
+    const julesEmail = 'jules@julieannbrown.com.au';
+
+    // Email to user
+    const userEmailContent = `
+      <h2>Booking Confirmed - ${workshopTitle}</h2>
+      <p>Hi ${userName},</p>
+      <p>Thank you for booking the ${workshopTitle} workshop with Julie-Ann Brown!</p>
+      <p><strong>Workshop Details:</strong></p>
+      <ul>
+        <li><strong>Title:</strong> ${workshopTitle}</li>
+        <li><strong>Booking Reference:</strong> ${workshopId}-${Date.now()}</li>
+      </ul>
+      <p>We look forward to seeing you in class!</p>
+      <p>If you have any questions, please don't hesitate to contact us.</p>
+      <p>Best regards,<br>Julie-Ann Brown</p>
+    `;
+
+    // Email to Jules with roster update
+    const julesEmailContent = `
+      <h2>New Booking - ${workshopTitle}</h2>
+      <p>A new booking has been received!</p>
+      <p><strong>Participant Details:</strong></p>
+      <ul>
+        <li><strong>Name:</strong> ${userName}</li>
+        <li><strong>Email:</strong> ${userEmail}</li>
+        <li><strong>Workshop:</strong> ${workshopTitle}</li>
+        <li><strong>Booking Time:</strong> ${new Date().toLocaleString('en-AU')}</li>
+      </ul>
+      <p><strong>Current Class Roster:</strong></p>
+      <p>Total confirmed participants: ${totalParticipants}</p>
+      <hr>
+      <p>Manage bookings at: ${process.env.SITE_URL || 'https://julieannbrown.com.au'}/admin.html</p>
+    `;
+
+    // Send email to user
+    await transporter.sendMail({
+      from: fromEmail,
+      to: userEmail,
+      subject: `Booking Confirmed - ${workshopTitle}`,
+      html: userEmailContent,
+      replyTo: julesEmail
     });
 
-    req.write(postData);
-    req.end();
-  });
+    console.log(`Email sent to user: ${userEmail}`);
+
+    // Send email to Jules
+    await transporter.sendMail({
+      from: fromEmail,
+      to: julesEmail,
+      subject: `New Booking - ${workshopTitle}`,
+      html: julesEmailContent,
+      replyTo: userEmail
+    });
+
+    console.log(`Email sent to Jules: ${julesEmail}`);
+    return true;
+  } catch (error) {
+    console.error('Error sending booking emails:', error.message);
+    return false;
+  }
 }
 
 exports.handler = async (event) => {
@@ -129,6 +168,8 @@ exports.handler = async (event) => {
     const stripeEvent = JSON.parse(event.body);
     const eventType = stripeEvent.type;
 
+    console.log(`Processing Stripe event: ${eventType}`);
+
     // Handle payment success
     if (eventType === 'checkout.session.completed') {
       const session = stripeEvent.data.object;
@@ -155,13 +196,21 @@ exports.handler = async (event) => {
           bookings[workshopId][bookingIndex].stripePaymentId = session.payment_intent;
           saveBookings(bookings);
 
-          // Send confirmation email
+          // Send confirmation emails directly
           const totalParticipants = bookings[workshopId].filter(b => b.status === 'confirmed').length;
-          await sendNotificationEmail(
-            bookings[workshopId][bookingIndex],
+          const emailSent = await sendBookingEmails(
+            userName,
+            userEmail,
             workshopTitle,
+            workshopId,
             totalParticipants
           );
+
+          if (emailSent) {
+            console.log(`✅ Emails sent for booking: ${workshopId} - ${userName}`);
+          } else {
+            console.warn(`⚠️ Email failed for booking: ${workshopId} - ${userName}`);
+          }
 
           console.log(`Booking confirmed for ${workshopId}: ${userName}`);
         }
@@ -194,7 +243,7 @@ exports.handler = async (event) => {
       body: JSON.stringify({ received: true })
     };
   } catch (error) {
-    console.error('Webhook error:', error);
+    console.error('Webhook error:', error.message);
     return {
       statusCode: 500,
       body: JSON.stringify({ error: error.message })
