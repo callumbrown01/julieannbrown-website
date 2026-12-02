@@ -7,12 +7,33 @@ const BOOKINGS_FILE = path.join(__dirname, '../../data/bookings.json');
 
 // Verify Stripe webhook signature
 function verifyStripeWebhook(body, signature, secret) {
+  if (!secret) {
+    throw new Error('STRIPE_WEBHOOK_SECRET not configured');
+  }
+  
+  // Stripe signature format: t=timestamp,v1=signature
+  const parts = signature.split(',');
+  const timestamp = parts.find(p => p.startsWith('t='))?.substring(2);
+  const v1 = parts.find(p => p.startsWith('v1='))?.substring(3);
+  
+  if (!timestamp || !v1) {
+    throw new Error('Invalid Stripe signature format');
+  }
+  
+  // Create signed content: timestamp.body
+  const signedContent = `${timestamp}.${body}`;
+  
+  // Calculate expected signature
   const hash = crypto
     .createHmac('sha256', secret)
-    .update(body)
+    .update(signedContent)
     .digest('hex');
   
-  return `t=,v1=${hash}` === signature || `v1=${hash}` === signature.split(',').find(s => s.startsWith('v1='));
+  // Compare using timing-safe comparison
+  return crypto.timingSafeEqual(
+    Buffer.from(v1, 'hex'),
+    Buffer.from(hash, 'hex')
+  );
 }
 
 // Get bookings
