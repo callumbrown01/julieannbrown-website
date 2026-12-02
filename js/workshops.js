@@ -168,7 +168,19 @@ async function submitEnrolForm(e) {
       })
     });
 
+    console.log('Response status:', response.status);
+    
+    if (!response.ok) {
+      const errorText = await response.text();
+      console.error('Response not OK:', response.status, errorText);
+      alert(`Error: ${response.status} - Please check the console for details.`);
+      submitBtn.disabled = false;
+      submitBtn.textContent = originalText;
+      return;
+    }
+
     const data = await response.json();
+    console.log('Response data:', data);
 
     if (data.success && data.checkoutUrl) {
       // Redirect to Stripe checkout
@@ -180,7 +192,7 @@ async function submitEnrolForm(e) {
     }
   } catch (error) {
     console.error('Error submitting enrollment:', error);
-    alert('Error processing enrollment. Please try again.');
+    alert('Error processing enrollment. Please try again. Check console for details.');
     const submitBtn = document.querySelector('.btn-enrol-submit');
     submitBtn.disabled = false;
     submitBtn.textContent = 'Complete Enrollment & Pay';

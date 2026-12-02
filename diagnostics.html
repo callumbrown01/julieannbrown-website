@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Booking System Diagnostics</title>
+  <style>
+    body {
+      font-family: monospace;
+      background: #f5f5f5;
+      padding: 20px;
+      max-width: 800px;
+      margin: 0 auto;
+    }
+    .diagnostic {
+      background: white;
+      padding: 20px;
+      margin: 10px 0;
+      border-radius: 4px;
+      border-left: 4px solid #ccc;
+    }
+    .diagnostic.success {
+      border-left-color: #4caf50;
+      background: #f1f8f4;
+    }
+    .diagnostic.error {
+      border-left-color: #f44336;
+      background: #fdf4f2;
+    }
+    .diagnostic.warning {
+      border-left-color: #ff9800;
+      background: #fff8f0;
+    }
+    h1 { color: #333; margin: 0 0 20px 0; }
+    h2 { color: #666; margin: 15px 0 10px 0; font-size: 1.1em; }
+    button {
+      background: #4caf50;
+      color: white;
+      border: none;
+      padding: 10px 20px;
+      border-radius: 4px;
+      cursor: pointer;
+      margin: 10px 0;
+    }
+    button:hover { background: #45a049; }
+    .log { 
+      background: #f9f9f9; 
+      padding: 10px; 
+      border-radius: 4px;
+      border: 1px solid #eee;
+      margin: 10px 0;
+      max-height: 200px;
+      overflow-y: auto;
+      font-size: 0.9em;
+    }
+  </style>
+</head>
+<body>
+
+<h1>🔧 Booking System Diagnostics</h1>
+
+<div id="diagnostics"></div>
+
+<button onclick="runDiagnostics()">Run Full Diagnostics</button>
+<button onclick="testFunction()">Test Create-Booking Function</button>
+<button onclick="clearResults()">Clear Results</button>
+
+<h2>Diagnostic Log</h2>
+<div class="log" id="log"></div>
+
+<script>
+function log(message, type = 'info') {
+  const logDiv = document.getElementById('log');
+  const time = new Date().toLocaleTimeString();
+  const line = `[${time}] ${message}`;
+  logDiv.innerHTML += line + '<br>';
+  logDiv.scrollTop = logDiv.scrollHeight;
+  console.log(message);
+}
+
+function clearResults() {
+  document.getElementById('diagnostics').innerHTML = '';
+  document.getElementById('log').innerHTML = '';
+}
+
+function addDiagnostic(title, status, details) {
+  const statusClass = status === 'success' ? 'success' : status === 'error' ? 'error' : 'warning';
+  const icon = status === 'success' ? '✓' : status === 'error' ? '✗' : '⚠';
+  const html = `
+    <div class="diagnostic ${statusClass}">
+      <h2>${icon} ${title}</h2>
+      <p>${details}</p>
+    </div>
+  `;
+  document.getElementById('diagnostics').innerHTML += html;
+}
+
+async function runDiagnostics() {
+  clearResults();
+  log('Starting diagnostics...');
+  
+  // Check 1: Page loads workshops
+  log('Checking if workshops load...');
+  if (window.workshopsData) {
+    addDiagnostic('Workshops Data', 'success', `Found ${window.workshopsData.length} workshops`);
+    log('✓ Workshops loaded');
+  } else {
+    addDiagnostic('Workshops Data', 'error', 'Workshops data not found. Make sure you\'re on workshops.html');
+    log('✗ Workshops not loaded');
+  }
+  
+  // Check 2: Can reach Netlify functions
+  log('Checking Netlify function endpoint...');
+  try {
+    const response = await fetch('/.netlify/functions/create-booking?workshop=w1');
+    if (response.status !== 200) {
+      if (response.status === 404) {
+        addDiagnostic('Function Endpoint', 'error', 'Function not found (404). Make sure code is deployed to Netlify.');
+      } else {
+        addDiagnostic('Function Endpoint', 'warning', `Function returned status ${response.status}`);
+      }
+    } else {
+      addDiagnostic('Function Endpoint', 'success', 'Function endpoint is accessible');
+      log('✓ Function endpoint reachable');
+    }
+  } catch (err) {
+    addDiagnostic('Function Endpoint', 'error', `Cannot reach function: ${err.message}`);
+    log('✗ Cannot reach function: ' + err.message);
+  }
+  
+  // Check 3: Browser environment
+  log('Checking browser environment...');
+  const checks = {
+    'Fetch API': typeof fetch !== 'undefined',
+    'JSON': typeof JSON !== 'undefined',
+    'LocalStorage': typeof localStorage !== 'undefined',
+    'Console': typeof console !== 'undefined'
+  };
+  
+  const allGood = Object.values(checks).every(x => x);
+  addDiagnostic('Browser Environment', allGood ? 'success' : 'error', 
+    Object.entries(checks).map(([k, v]) => `${k}: ${v ? '✓' : '✗'}`).join('<br>'));
+  
+  // Check 4: Workshop data has pricing
+  log('Checking workshop pricing data...');
+  if (window.workshopsData && window.workshopsData[0]) {
+    const hasPrice = window.workshopsData[0].priceAUD !== undefined;
+    if (hasPrice) {
+      addDiagnostic('Workshop Pricing', 'success', `First workshop price: $${window.workshopsData[0].priceAUD} AUD`);
+      log('✓ Workshop pricing configured');
+    } else {
+      addDiagnostic('Workshop Pricing', 'error', 'Workshops missing priceAUD field');
+      log('✗ Pricing not configured');
+    }
+  }
+  
+  log('Diagnostics complete!');
+}
+
+async function testFunction() {
+  clearResults();
+  log('Testing create-booking function...');
+  
+  const testData = {
+    name: 'Test User',
+    email: 'test@example.com',
+    phone: '0400000000',
+    workshopId: 'w1',
+    workshopTitle: 'Test Workshop',
+    price: 340
+  };
+  
+  log('Sending test request with data: ' + JSON.stringify(testData));
+  
+  try {
+    const response = await fetch('/.netlify/functions/create-booking', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(testData)
+    });
+    
+    log(`Response status: ${response.status}`);
+    
+    const data = await response.json();
+    log('Response data: ' + JSON.stringify(data, null, 2));
+    
+    if (data.success) {
+      addDiagnostic('Function Test', 'success', `Success! Checkout URL: ${data.checkoutUrl || 'pending'}`);
+    } else {
+      addDiagnostic('Function Test', 'error', `Error: ${data.error || 'Unknown error'}`);
+    }
+  } catch (err) {
+    log('Exception: ' + err.message);
+    addDiagnostic('Function Test', 'error', `Exception: ${err.message}`);
+  }
+}
+
+// Auto-run on load
+window.addEventListener('load', () => {
+  log('Page loaded. Click "Run Full Diagnostics" to start testing.');
+});
+</script>
+
+</body>
+</html>

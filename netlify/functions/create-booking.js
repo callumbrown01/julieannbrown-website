@@ -7,8 +7,12 @@ const BOOKINGS_FILE = path.join(__dirname, '../../data/bookings.json');
 
 // Ensure bookings file exists
 function ensureBookingsFile() {
-  if (!fs.existsSync(BOOKINGS_FILE)) {
-    fs.writeFileSync(BOOKINGS_FILE, JSON.stringify({}), 'utf-8');
+  try {
+    if (!fs.existsSync(BOOKINGS_FILE)) {
+      fs.writeFileSync(BOOKINGS_FILE, JSON.stringify({}), 'utf-8');
+    }
+  } catch (error) {
+    console.error('Error ensuring bookings file:', error);
   }
 }
 
@@ -25,23 +29,28 @@ function getBookings() {
 // Save bookings
 function saveBookings(bookings) {
   ensureBookingsFile();
-  fs.writeFileSync(BOOKINGS_FILE, JSON.stringify(bookings, null, 2), 'utf-8');
+  try {
+    fs.writeFileSync(BOOKINGS_FILE, JSON.stringify(bookings, null, 2), 'utf-8');
+  } catch (error) {
+    console.error('Error saving bookings:', error);
+  }
 }
 
 // Create Stripe checkout session
 async function createStripeCheckout(email, workshopId, workshopTitle, price, userName) {
   const stripeKey = process.env.STRIPE_SECRET_KEY;
   if (!stripeKey) {
-    throw new Error('STRIPE_SECRET_KEY not configured');
+    throw new Error('STRIPE_SECRET_KEY not configured in Netlify environment variables');
   }
 
   const amount = Math.round(price * 100); // Convert to cents
+  const siteUrl = process.env.SITE_URL || 'https://julieannbrown.com.au';
 
   const postData = JSON.stringify({
     payment_method_types: ['card'],
     mode: 'payment',
-    success_url: `${process.env.SITE_URL}/workshops.html?success=true&workshop=${workshopId}`,
-    cancel_url: `${process.env.SITE_URL}/workshops.html?cancelled=true`,
+    success_url: `${siteUrl}/workshops.html?success=true&workshop=${workshopId}`,
+    cancel_url: `${siteUrl}/workshops.html?cancelled=true`,
     customer_email: email,
     client_reference_id: `${workshopId}-${Date.now()}`,
     metadata: {
@@ -187,13 +196,13 @@ exports.handler = async (event) => {
       })
     };
   } catch (error) {
-    console.error('Error creating booking:', error);
+    console.error('Error creating booking:', error.message, error);
     return {
       statusCode: 500,
       headers: { 'Access-Control-Allow-Origin': '*' },
       body: JSON.stringify({
         success: false,
-        error: error.message || 'Error creating booking'
+        error: error.message || 'Error creating booking. Please ensure Stripe is configured in Netlify environment variables.'
       })
     };
   }

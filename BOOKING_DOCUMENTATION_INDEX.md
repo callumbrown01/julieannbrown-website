@@ -90,6 +90,14 @@ Quick feature overview and what was built.
 2. Follow [QUICK_START.md](QUICK_START.md) (10 min)
 3. Test and deploy
 
+### "I got an error when trying to book"
+**→ READ [BOOKING_ERROR_QUICK_FIX.md](BOOKING_ERROR_QUICK_FIX.md) FIRST!** (2 min)
+Most errors are fixed in 5 minutes by adding environment variables.
+
+Then if needed:
+- [BOOKING_ERROR_TROUBLESHOOTING.md](BOOKING_ERROR_TROUBLESHOOTING.md) (detailed debugging)
+- Use [diagnostics.html](diagnostics.html) to test your setup
+
 ### "I need to configure it"
 1. Read [README_BOOKINGS.md](README_BOOKINGS.md)
 2. Follow [ENV_VARIABLES.md](ENV_VARIABLES.md)
@@ -106,10 +114,12 @@ Quick feature overview and what was built.
 3. Make changes (email templates, pricing, etc.)
 
 ### "Something is broken"
-1. Check [QUICK_START.md](QUICK_START.md) "Troubleshooting Quick Fixes"
-2. Review [BOOKING_SETUP.md](BOOKING_SETUP.md) "Troubleshooting" section
-3. Check Netlify function logs
-4. Review [SYSTEM_ARCHITECTURE.md](SYSTEM_ARCHITECTURE.md) "Troubleshooting Guide"
+1. Check [BOOKING_ERROR_QUICK_FIX.md](BOOKING_ERROR_QUICK_FIX.md) (most common fixes)
+2. Check [BOOKING_ERROR_TROUBLESHOOTING.md](BOOKING_ERROR_TROUBLESHOOTING.md)
+3. Use [diagnostics.html](diagnostics.html) to test
+4. Review [BOOKING_SETUP.md](BOOKING_SETUP.md) "Troubleshooting" section
+5. Check Netlify function logs
+6. Review [SYSTEM_ARCHITECTURE.md](SYSTEM_ARCHITECTURE.md) "Troubleshooting Guide"
 
 ---
 
@@ -119,6 +129,9 @@ Quick feature overview and what was built.
 |------|---------|-----------|
 | [README_BOOKINGS.md](README_BOOKINGS.md) | **MAIN: System overview & quick links** | 5 min |
 | [QUICK_START.md](QUICK_START.md) | **Configuration checklist** | 5-10 min |
+| [BOOKING_ERROR_QUICK_FIX.md](BOOKING_ERROR_QUICK_FIX.md) | **Got an error? Read this first!** ⚠️ | 2-5 min |
+| [BOOKING_ERROR_TROUBLESHOOTING.md](BOOKING_ERROR_TROUBLESHOOTING.md) | Detailed error debugging | 10-15 min |
+| [diagnostics.html](diagnostics.html) | Test your setup interactively | 2 min |
 | [ENV_VARIABLES.md](ENV_VARIABLES.md) | Environment variable setup | 3-5 min |
 | [BOOKING_SETUP.md](BOOKING_SETUP.md) | Detailed technical setup | 10-15 min |
 | [BOOKING_SYSTEM.md](BOOKING_SYSTEM.md) | Complete implementation guide | 15-20 min |
