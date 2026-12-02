@@ -147,26 +147,44 @@ async function submitEnrolForm(e) {
     return;
   }
 
-  // Create enrollment object
-  const enrollment = {
-    id: 'e' + Date.now(),
-    workshopId: currentEnrolWorkshop.id,
-    firstName,
-    lastName,
-    email,
-    phone,
-    timestamp: new Date().toISOString(),
-    status: 'pending'
-  };
+  try {
+    // Show loading state
+    const submitBtn = document.querySelector('.btn-enrol-submit');
+    const originalText = submitBtn.textContent;
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Processing...';
 
-  // Store enrollment in localStorage for now
-  let enrollments = JSON.parse(localStorage.getItem('workshopEnrollments') || '[]');
-  enrollments.push(enrollment);
-  localStorage.setItem('workshopEnrollments', JSON.stringify(enrollments));
+    // Create booking and get Stripe checkout URL
+    const response = await fetch('/.netlify/functions/create-booking', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: `${firstName} ${lastName}`,
+        email: email,
+        phone: phone,
+        workshopId: currentEnrolWorkshop.id,
+        workshopTitle: currentEnrolWorkshop.title,
+        price: currentEnrolWorkshop.priceAUD
+      })
+    });
 
-  alert(`Thank you for enrolling, ${firstName}! We will contact you at ${email} to confirm your enrollment and payment details.`);
-  closeEnrolForm();
-  renderWorkshops();
+    const data = await response.json();
+
+    if (data.success && data.checkoutUrl) {
+      // Redirect to Stripe checkout
+      window.location.href = data.checkoutUrl;
+    } else {
+      alert(data.error || 'Error creating booking. Please try again.');
+      submitBtn.disabled = false;
+      submitBtn.textContent = originalText;
+    }
+  } catch (error) {
+    console.error('Error submitting enrollment:', error);
+    alert('Error processing enrollment. Please try again.');
+    const submitBtn = document.querySelector('.btn-enrol-submit');
+    submitBtn.disabled = false;
+    submitBtn.textContent = 'Complete Enrollment & Pay';
+  }
 }
 
 // ─── EMAIL MODAL ───────────────────────────────────────────────────

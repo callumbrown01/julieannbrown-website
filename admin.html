@@ -225,6 +225,19 @@
       <div id="workshops-admin-list"></div>
     </div>
 
+    <!-- Bookings Management -->
+    <div class="admin-section">
+      <h2>Class Bookings</h2>
+      <p style="margin-bottom:1rem;color:#666">View and manage all workshop bookings below.</p>
+      <div style="margin-bottom:1rem">
+        <label for="bookings-filter-workshop">Filter by Workshop:</label>
+        <select id="bookings-filter-workshop" onchange="filterBookings()" style="padding:0.6rem;border:1px solid #ccc;border-radius:4px">
+          <option value="">All Workshops</option>
+        </select>
+      </div>
+      <div id="bookings-admin-list" style="background:#fff;border:1px solid #ddd;border-radius:4px;overflow:hidden"></div>
+    </div>
+
     <button class="btn" onclick="saveChanges()" style="margin-top:1rem">💾 Save All Changes</button>
     <p id="save-status" style="margin-top:1rem;color:green"></p>
   </div>

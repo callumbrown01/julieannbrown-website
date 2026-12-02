@@ -692,4 +692,114 @@ async function saveFile(file, data) {
 
 // ─── GITHUB TOKEN MANAGEMENT ──────────────────────────────────────
 // GitHub PAT is now stored as a repository secret in Netlify - no manual configuration needed!
+
+// ─── BOOKINGS MANAGEMENT ──────────────────────────────────────────
+let bookingsData = {};
+let currentBookingsFilter = '';
+
+async function loadBookings() {
+  try {
+    const res = await fetch('data/bookings.json');
+    if (res.ok) {
+      bookingsData = await res.json();
+    } else {
+      bookingsData = {};
+    }
+  } catch (e) {
+    console.error('Failed to load bookings:', e);
+    bookingsData = {};
+  }
+  
+  // Populate workshop filter dropdown
+  const filterSelect = document.getElementById('bookings-filter-workshop');
+  filterSelect.innerHTML = '<option value="">All Workshops</option>';
+  
+  workshopsData.forEach(workshop => {
+    if (workshop.isClickable && workshop.id !== 'w3' && workshop.id !== 'w5' && workshop.id !== 'w6') {
+      const option = document.createElement('option');
+      option.value = workshop.id;
+      option.textContent = workshop.title;
+      filterSelect.appendChild(option);
+    }
+  });
+  
+  renderBookings();
+}
+
+function filterBookings() {
+  const filterSelect = document.getElementById('bookings-filter-workshop');
+  currentBookingsFilter = filterSelect.value;
+  renderBookings();
+}
+
+function renderBookings() {
+  const container = document.getElementById('bookings-admin-list');
+  
+  if (Object.keys(bookingsData).length === 0) {
+    container.innerHTML = '<p style="padding:1rem;text-align:center;color:#666">No bookings yet.</p>';
+    return;
+  }
+
+  let html = '<table style="width:100%;border-collapse:collapse">';
+  html += '<thead><tr style="background:#f5f5f5;border-bottom:2px solid #ddd">';
+  html += '<th style="padding:0.75rem;text-align:left;border-right:1px solid #ddd">Workshop</th>';
+  html += '<th style="padding:0.75rem;text-align:left;border-right:1px solid #ddd">Name</th>';
+  html += '<th style="padding:0.75rem;text-align:left;border-right:1px solid #ddd">Email</th>';
+  html += '<th style="padding:0.75rem;text-align:left;border-right:1px solid #ddd">Status</th>';
+  html += '<th style="padding:0.75rem;text-align:left;border-right:1px solid #ddd">Booked</th>';
+  html += '<th style="padding:0.75rem;text-align:left">Actions</th>';
+  html += '</tr></thead>';
+  html += '<tbody>';
+
+  let bookingCount = 0;
+  for (const [workshopId, bookings] of Object.entries(bookingsData)) {
+    if (currentBookingsFilter && workshopId !== currentBookingsFilter) continue;
+    
+    const workshop = workshopsData.find(w => w.id === workshopId);
+    const workshopTitle = workshop?.title || workshopId;
+
+    bookings.forEach(booking => {
+      if (booking.status !== 'confirmed') return; // Only show confirmed bookings
+      
+      bookingCount++;
+      const confirmedDate = booking.confirmedAt ? new Date(booking.confirmedAt).toLocaleDateString('en-AU') : '—';
+      const statusClass = booking.status === 'confirmed' ? 'style="color:green;font-weight:bold"' : '';
+      
+      html += `<tr style="border-bottom:1px solid #eee;hover-background:#f9f9f9">`;
+      html += `<td style="padding:0.75rem;border-right:1px solid #eee">${workshopTitle}</td>`;
+      html += `<td style="padding:0.75rem;border-right:1px solid #eee">${booking.name}</td>`;
+      html += `<td style="padding:0.75rem;border-right:1px solid #eee;font-size:0.9rem"><a href="mailto:${booking.email}">${booking.email}</a></td>`;
+      html += `<td style="padding:0.75rem;border-right:1px solid #eee" ${statusClass}>${booking.status}</td>`;
+      html += `<td style="padding:0.75rem;border-right:1px solid #eee;font-size:0.9rem">${confirmedDate}</td>`;
+      html += `<td style="padding:0.75rem"><button class="btn" style="font-size:0.85rem;padding:0.4rem 0.8rem" onclick="copyToClipboard('${booking.email}')">Copy Email</button></td>`;
+      html += `</tr>`;
+    });
+  }
+
+  if (bookingCount === 0) {
+    html = '<tr><td colspan="6" style="padding:1rem;text-align:center;color:#666">No confirmed bookings found.</td></tr>';
+  }
+
+  html += '</tbody></table>';
+  container.innerHTML = html;
+}
+
+function copyToClipboard(text) {
+  navigator.clipboard.writeText(text).then(() => {
+    alert(`Copied: ${text}`);
+  });
+}
+
+// Load bookings when admin data loads
+function originalLoadAdminData() {
+  return loadAdminData;
+}
+
+// Override loadAdminData to also load bookings
+const originalLoad = window.loadAdminData;
+window.loadAdminData = async function() {
+  await originalLoad();
+  await loadBookings();
+};
+
 // The serverless functions will automatically use it from environment variables.
