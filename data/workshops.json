@@ -5,7 +5,7 @@
     "image": "/images/paintings/Palette.jpg",
     "isClickable": true,
     "maxParticipants": 4,
-    "priceAUD": 340,
+    "priceAUD": 0.01,
     "stripeProductId": "prod_test_intro_oil",
     "stripePriceId": "price_test_intro_oil",
     "bookings": [],
