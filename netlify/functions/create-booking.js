@@ -36,6 +36,29 @@ function saveBookings(bookings) {
   }
 }
 
+// Convert nested object to Stripe form-encoded format
+function encodeStripePayload(obj, prefix = '') {
+  const params = [];
+  for (const key in obj) {
+    const value = obj[key];
+    const fullKey = prefix ? `${prefix}[${key}]` : key;
+    if (Array.isArray(value)) {
+      value.forEach((item, index) => {
+        if (typeof item === 'object') {
+          params.push(...encodeStripePayload(item, `${fullKey}[${index}]`));
+        } else {
+          params.push(`${fullKey}[${index}]=${encodeURIComponent(item)}`);
+        }
+      });
+    } else if (typeof value === 'object' && value !== null) {
+      params.push(...encodeStripePayload(value, fullKey));
+    } else if (value !== null && value !== undefined) {
+      params.push(`${fullKey}=${encodeURIComponent(value)}`);
+    }
+  }
+  return params;
+}
+
 // Create Stripe checkout session
 async function createStripeCheckout(email, workshopId, workshopTitle, price, userName) {
   const stripeKey = process.env.STRIPE_SECRET_KEY;
@@ -46,7 +69,7 @@ async function createStripeCheckout(email, workshopId, workshopTitle, price, use
   const amount = Math.round(price * 100); // Convert to cents
   const siteUrl = process.env.SITE_URL || 'https://julieannbrown.com.au';
 
-  const postData = JSON.stringify({
+  const payload = {
     payment_method_types: ['card'],
     mode: 'payment',
     success_url: `${siteUrl}/workshops.html?success=true&workshop=${workshopId}`,
@@ -70,7 +93,9 @@ async function createStripeCheckout(email, workshopId, workshopTitle, price, use
         quantity: 1
       }
     ]
-  });
+  };
+
+  const postData = encodeStripePayload(payload).join('&');
 
   return new Promise((resolve, reject) => {
     const options = {
@@ -79,7 +104,7 @@ async function createStripeCheckout(email, workshopId, workshopTitle, price, use
       method: 'POST',
       auth: `${stripeKey}:`,
       headers: {
-        'Content-Type': 'application/json',
+        'Content-Type': 'application/x-www-form-urlencoded',
         'Content-Length': Buffer.byteLength(postData)
       }
     };
