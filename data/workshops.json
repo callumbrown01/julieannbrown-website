@@ -2,7 +2,7 @@
   {
     "id": "w1",
     "title": "Introduction to Oil Painting",
-    "image": "/images/paintings/Palette.jpg",
+    "image": "/images/introtooilpainting.jpg",
     "isClickable": true,
     "maxParticipants": 4,
     "priceAUD": 340,
@@ -74,7 +74,7 @@
   {
     "id": "w4",
     "title": "Paint-As-You-Go",
-    "image": "/images/paintings/TheBeautyOfYouth_main.jpg",
+    "image": "/images/paintasyougo.jpg",
     "isClickable": true,
     "maxParticipants": 4,
     "priceAUD": 300,

@@ -1391,7 +1391,7 @@ main:not(.about-page):not(.contact-page):not(.workshops-container) {
   display: block;
   width: 100%;
   padding: 0.75rem;
-  background: #a0522d;
+  background: #245073;
   color: #fff;
   border: none;
   border-radius: 3px;
@@ -1406,7 +1406,7 @@ main:not(.about-page):not(.contact-page):not(.workshops-container) {
 }
 
 .btn-enrol:hover:not(:disabled) {
-  background: #7a3e22;
+  background: #1a3651;
 }
 
 .btn-enrol:disabled,
@@ -1575,7 +1575,7 @@ main:not(.about-page):not(.contact-page):not(.workshops-container) {
 
 .btn-enrol-submit {
   padding: 0.9rem;
-  background: #a0522d;
+  background: #245073;
   color: #fff;
   border: none;
   border-radius: 3px;
@@ -1589,7 +1589,7 @@ main:not(.about-page):not(.contact-page):not(.workshops-container) {
 }
 
 .btn-enrol-submit:hover {
-  background: #7a3e22;
+  background: #1a3651;
 }
 
 .form-note {
@@ -2069,12 +2069,12 @@ footer p {
 }
 
 .btn-workshop-book {
-  background: #a0522d;
+  background: #245073;
   color: #fff;
 }
 
 .btn-workshop-book:hover {
-  background: #7a3e22;
+  background: #1a3651;
 }
 
 .btn-workshop-email {
@@ -2093,7 +2093,7 @@ footer p {
 }
 
 .workshop-modal-terms a {
-  color: #a0522d;
+  color: #245073;
   text-decoration: underline;
   cursor: pointer;
 }
