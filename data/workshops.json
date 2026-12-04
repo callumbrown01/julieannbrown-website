@@ -5,10 +5,15 @@
     "image": "/images/paintings/Palette.jpg",
     "isClickable": true,
     "maxParticipants": 4,
-    "priceAUD": 0.5,
-    "stripeProductId": "prod_test_intro_oil",
-    "stripePriceId": "price_test_intro_oil",
-    "bookings": [],
+    "priceAUD": 340,
+    "sessions": [
+      { "id": "2027-01-16", "label": "Saturday 16 January 2027", "dates": ["2027-01-16"] },
+      { "id": "2027-01-30", "label": "Saturday 30 January 2027", "dates": ["2027-01-30"] },
+      { "id": "2027-02-13", "label": "Saturday 13 February 2027", "dates": ["2027-02-13"] },
+      { "id": "2027-02-27", "label": "Saturday 27 February 2027", "dates": ["2027-02-27"] },
+      { "id": "2027-03-13", "label": "Saturday 13 March 2027", "dates": ["2027-03-13"] },
+      { "id": "2027-03-27", "label": "Saturday 27 March 2027", "dates": ["2027-03-27"] }
+    ],
     "modalContent": {
       "title": "Introduction to Oil Painting",
       "dates": "Saturdays January 16, 30 | February 13, 27 | March 13, 27",
@@ -19,18 +24,23 @@
     }
   },
   {
-    "id": "w2",
-    "title": "Still Life Oil Painting",
-    "image": "/images/paintings/KingsTable_main.jpeg",
+    "id": "w5",
+    "title": "Weekend Workshops",
+    "image": "/images/weekend_workshops.jpg",
     "isClickable": true,
     "maxParticipants": 4,
     "priceAUD": 540,
-    "stripeProductId": "prod_test_still_life",
-    "stripePriceId": "price_test_still_life",
-    "bookings": [],
+    "sessions": [
+      { "id": "2027-01-16", "label": "Saturday 16 & Sunday 17 January 2027", "dates": ["2027-01-16", "2027-01-17"] },
+      { "id": "2027-01-30", "label": "Saturday 30 & Sunday 31 January 2027", "dates": ["2027-01-30", "2027-01-31"] },
+      { "id": "2027-02-13", "label": "Saturday 13 & Sunday 14 February 2027", "dates": ["2027-02-13", "2027-02-14"] },
+      { "id": "2027-02-27", "label": "Saturday 27 & Sunday 28 February 2027", "dates": ["2027-02-27", "2027-02-28"] },
+      { "id": "2027-03-13", "label": "Saturday 13 & Sunday 14 March 2027", "dates": ["2027-03-13", "2027-03-14"] },
+      { "id": "2027-03-27", "label": "Saturday 27 & Sunday 28 March 2027", "dates": ["2027-03-27", "2027-03-28"] }
+    ],
     "modalContent": {
-      "title": "Still Life Oil Painting",
-      "dates": "Saturday & Sundays January 16 & 17, 30 & 31 | February 13 & 14, 27 & 28 | March 13 & 14, 27 & 28",
+      "title": "Weekend Workshops",
+      "dates": "Saturday & Sundays\nJanuary 16 & 17, 30 & 31 | February 13 & 14, 27 & 28\nMarch 13 & 14, 27 & 28",
       "time": "10am-2.30pm",
       "investment": "$540 including painting materials",
       "location": "Eight minutes' drive north-west of Margaret River township between Bussell Highway and Caves Road in the beautiful, forested Burnside community.",
@@ -38,28 +48,42 @@
     }
   },
   {
-    "id": "w3",
-    "title": "Create Your Own Workshop",
-    "image": "images/calendar_image.jpg",
+    "id": "w2",
+    "title": "Still Life Oil Painting",
+    "image": "/images/paintings/KingsTable_main.jpeg",
     "isClickable": true,
+    "maxParticipants": 4,
+    "priceAUD": 340,
+    "sessions": [
+      { "id": "2027-01-17", "label": "Sunday 17 January 2027", "dates": ["2027-01-17"] },
+      { "id": "2027-01-31", "label": "Sunday 31 January 2027", "dates": ["2027-01-31"] },
+      { "id": "2027-02-14", "label": "Sunday 14 February 2027", "dates": ["2027-02-14"] },
+      { "id": "2027-02-28", "label": "Sunday 28 February 2027", "dates": ["2027-02-28"] },
+      { "id": "2027-03-14", "label": "Sunday 14 March 2027", "dates": ["2027-03-14"] },
+      { "id": "2027-03-28", "label": "Sunday 28 March 2027", "dates": ["2027-03-28"] }
+    ],
     "modalContent": {
-      "title": "Create Your Own Workshop",
-      "description": "Julie-Ann can tailor a class to your requirements with a minimum of four participants.\n\nIf you're curious about stoking your artistic talent and have some time on your hands email her to start planning!"
+      "title": "Still Life Oil Painting",
+      "dates": "Sundays\nJanuary 17, 31 | February 14, 28 | March 14, 28",
+      "time": "10am-2.30pm",
+      "investment": "$340 including painting materials",
+      "location": "Eight minutes' drive north-west of Margaret River township between Bussell Highway and Caves Road in the beautiful, forested Burnside community.",
+      "description": "The Sunday (single day only) of my Weekend Workshops we undertake to paint a specially composed still life for the day.\n\nFocusing on intense contrast to create dramatic form and dimension we learn to capture the light, interpret values, apply temperature and colour theory to create your artwork.\n\nA relaxed studio environment with a maximum four participants ensures generous individual guidance along with live demonstrations.\n\nAll workshop equipment and supplies provided. You will take away your painted canvas."
     }
   },
   {
     "id": "w4",
-    "title": "Portrait Painting",
+    "title": "Paint-As-You-Go",
     "image": "/images/paintings/TheBeautyOfYouth_main.jpg",
     "isClickable": true,
     "maxParticipants": 4,
     "priceAUD": 300,
-    "stripeProductId": "prod_test_portrait",
-    "stripePriceId": "price_test_portrait",
-    "bookings": [],
+    "sessions": [
+      { "id": "2027-02-03", "label": "Wednesdays 3, 10, 17, 24 February & 3 March 2027 (five weeks)", "dates": ["2027-02-03", "2027-02-10", "2027-02-17", "2027-02-24", "2027-03-03"] }
+    ],
     "modalContent": {
-      "title": "Portrait Painting",
-      "dates": "Thursdays for five consecutive weeks February 4, 11, 18, 25 and March 4",
+      "title": "Paint-As-You-Go",
+      "dates": "Wednesdays for five consecutive weeks\nFebruary 3, 10, 17, 24 and March 3",
       "time": "9.30am-12.30pm",
       "investment": "$300 bring your own painting materials",
       "location": "Eight minutes' drive north-west of Margaret River township between Bussell Highway and Caves Road in the beautiful, forested Burnside community.",
@@ -67,18 +91,14 @@
     }
   },
   {
-    "id": "w5",
-    "title": "Weekend Workshops",
-    "image": "/images/weekend_workshops.jpg",
+    "id": "w3",
+    "title": "Create Your Own Workshop",
+    "image": "images/calendar_image.jpg",
     "isClickable": true,
     "isPlaceholder": true,
     "modalContent": {
-      "title": "Weekend Workshops",
-      "dates": "Saturday & Sundays January 16 & 17, 30 & 31 | February 13 & 14, 27 & 28 | March 13 & 14, 27 & 28",
-      "time": "10am-2.30pm",
-      "investment": "$540 including painting materials",
-      "location": "Eight minutes' drive north-west of Margaret River township between Bussell Highway and Caves Road in the beautiful, forested Burnside community.",
-      "description": "For those who have some experience or wish to expand on the knowledge gained from my Introduction to Oil Painting Workshop we add a further day, taking a deeper dive into painting a specially composed still life.\n\nFocusing on intense contrast to create dramatic form and dimension we learn to capture the light, interpret values, apply temperature and colour theory to create your artwork.\n\nA relaxed studio environment with a maximum four participants ensures generous individual guidance along with live demonstrations.\n\nAll workshop equipment and supplies provided. You will take away your painted canvas."
+      "title": "Create Your Own Workshop",
+      "description": "Julie-Ann can tailor a class to your requirements with a minimum of four participants.\n\nIf you're curious about stoking your artistic talent and have some time on your hands email her to start planning!"
     }
   },
   {

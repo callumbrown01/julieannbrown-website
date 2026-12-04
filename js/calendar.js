@@ -11,27 +11,45 @@ document.addEventListener('DOMContentLoaded', async () => {
 });
 
 // ─── LOAD WORKSHOP DATES ──────────────────────────────────────────
+// Each entry: { workshopId, classId, title, starts } for every class day.
+let calendarWorkshops = [];
 async function loadWorkshopDates() {
   try {
     const res = await fetch('data/workshops.json');
     if (!res.ok) throw new Error('Failed to fetch');
-    const workshopsData = await res.json();
-    
-    workshopsData.forEach(workshop => {
-      if (workshop.modalContent && workshop.modalContent.dates) {
-        const dates = parseDates(workshop.modalContent.dates);
-        dates.forEach(date => {
+    calendarWorkshops = await res.json();
+
+    calendarWorkshops.forEach(workshop => {
+      if (Array.isArray(workshop.sessions)) {
+        workshop.sessions.forEach(cls => {
+          cls.dates.forEach((dateKey, i) => {
+            if (!workshopDates.has(dateKey)) workshopDates.set(dateKey, []);
+            workshopDates.get(dateKey).push({ workshopId: workshop.id, classId: cls.id, title: workshop.title, starts: i === 0 });
+          });
+        });
+      } else if (workshop.modalContent && workshop.modalContent.dates) {
+        parseDates(workshop.modalContent.dates).forEach(date => {
           const dateKey = formatDateKey(date);
-          if (!workshopDates.has(dateKey)) {
-            workshopDates.set(dateKey, []);
-          }
-          workshopDates.get(dateKey).push(workshop.id);
+          if (!workshopDates.has(dateKey)) workshopDates.set(dateKey, []);
+          workshopDates.get(dateKey).push({ workshopId: workshop.id, classId: null, title: workshop.title, starts: true });
         });
       }
     });
   } catch (e) {
     console.error('Failed to load workshop dates:', e);
   }
+}
+
+// Called by workshops.js once seat availability has loaded
+function refreshCalendarAvailability() {
+  if (currentCalendarMonth !== null) renderCalendar();
+}
+
+function isEntryBookable(entry) {
+  if (!entry.classId || typeof getClassAvailability !== 'function') return true;
+  const workshop = calendarWorkshops.find(w => w.id === entry.workshopId);
+  const cls = workshop && workshop.sessions.find(c => c.id === entry.classId);
+  return cls ? getClassAvailability(workshop, cls).bookable : true;
 }
 
 // ─── PARSE DATES FROM TEXT ────────────────────────────────────────
@@ -193,17 +211,21 @@ function renderCalendar() {
     dayCell.textContent = day;
     
     if (hasWorkshop) {
-      const workshopIds = workshopDates.get(dateKey);
+      const entries = workshopDates.get(dateKey);
+      const bookable = entries.filter(isEntryBookable);
+      if (bookable.length === 0) dayCell.classList.add('is-full');
+      // Prefer a class that starts on this day and still has room
+      const target = bookable.find(e => e.starts) || bookable[0] || entries.find(e => e.starts) || entries[0];
       dayCell.style.cursor = 'pointer';
       dayCell.addEventListener('click', () => {
-        // Open the first workshop on this date
         if (typeof openWorkshopInfo === 'function') {
-          openWorkshopInfo(workshopIds[0]);
+          openWorkshopInfo(target.workshopId, target.classId);
         }
       });
-      dayCell.setAttribute('title', `${workshopIds.length} workshop(s) available`);
+      const titles = [...new Set(entries.map(e => e.title))].join(', ');
+      dayCell.setAttribute('title', bookable.length === 0 ? `${titles} (fully booked)` : titles);
     }
-    
+
     calendarDays.appendChild(dayCell);
   }
 }
