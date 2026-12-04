@@ -168,6 +168,9 @@ exports.handler = async (event) => {
           // Release the claim and return 500 so Stripe retries the emails later.
           await bookingsDb.releaseEmailSend(session.id);
           logEvent('ERROR', '❌ [EMAIL] Send failed:', `${emailError.code || ''} ${emailError.responseCode || ''} ${emailError.message}`);
+          if (emailError.responseCode === 403 || /domain is not verified/i.test(emailError.message || '')) {
+            logEvent('ERROR', '❌ [EMAIL] The sending domain is not verified in Resend. Verify julieannbrown.com.au under Domains in the Resend dashboard; Stripe retries will then send the emails.');
+          }
           return json(500, { error: 'Booking saved but email failed; Stripe will retry' });
         }
       } else {
