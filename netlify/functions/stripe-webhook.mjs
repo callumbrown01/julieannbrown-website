@@ -1,7 +1,7 @@
 import { fromLambda } from '../../lib/lambda-adapter.mjs';
 import crypto from 'crypto';
-import bookingsDb from '../../lib/bookings-db.js';
-import deliverBookingEmailsModule from '../../lib/booking-emails.js';
+import bookingsDb from '../../lib/bookings-db.mjs';
+import deliverBookingEmailsModule from '../../lib/booking-emails.mjs';
 const { deliverBookingEmails } = deliverBookingEmailsModule;
 
 // Helper function for better logging

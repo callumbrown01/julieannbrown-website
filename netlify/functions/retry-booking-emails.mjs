@@ -2,8 +2,8 @@ import { fromLambda } from '../../lib/lambda-adapter.mjs';
 // Scheduled job: resends booking emails that failed when the Stripe webhook
 // ran (e.g. Resend was down, the API key was wrong, or the domain wasn't yet
 // verified). Runs every 15 minutes.
-import bookingsDb from '../../lib/bookings-db.js';
-import deliverBookingEmailsModule from '../../lib/booking-emails.js';
+import bookingsDb from '../../lib/bookings-db.mjs';
+import deliverBookingEmailsModule from '../../lib/booking-emails.mjs';
 const { deliverBookingEmails } = deliverBookingEmailsModule;
 
 const handler = async () => {

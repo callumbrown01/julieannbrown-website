@@ -1,6 +1,6 @@
 import { fromLambda } from '../../lib/lambda-adapter.mjs';
 import https from 'https';
-import bookingsDb from '../../lib/bookings-db.js';
+import bookingsDb from '../../lib/bookings-db.mjs';
 
 // Convert nested object to Stripe form-encoded format
 function encodeStripePayload(obj, prefix = '') {
