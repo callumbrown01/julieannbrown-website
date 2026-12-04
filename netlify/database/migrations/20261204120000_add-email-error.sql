@@ -1,0 +1,2 @@
+ALTER TABLE bookings ADD COLUMN email_error TEXT;
+ALTER TABLE bookings ADD COLUMN email_attempts INTEGER NOT NULL DEFAULT 0;

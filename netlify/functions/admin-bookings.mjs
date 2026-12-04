@@ -1,12 +1,13 @@
+import { fromLambda } from '../../lib/lambda-adapter.mjs';
 // Returns all bookings for the admin panel. Requires the admin password.
-const crypto = require('crypto');
-const bookingsDb = require('../../lib/bookings-db');
+import crypto from 'crypto';
+import bookingsDb from '../../lib/bookings-db.js';
 
 const ADMIN_PASSWORD_HASH = 'c9374488070ef72bbc2b6a766efe60e2af03f27ac5d09d3e0fee87337a6ef928';
 
 const headers = { 'Content-Type': 'application/json' };
 
-exports.handler = async (event) => {
+const handler = async (event) => {
   if (event.httpMethod !== 'POST') {
     return { statusCode: 405, headers, body: JSON.stringify({ error: 'Method not allowed' }) };
   }
@@ -30,3 +31,5 @@ exports.handler = async (event) => {
     return { statusCode: 500, headers, body: JSON.stringify({ error: 'Could not load bookings' }) };
   }
 };
+
+export default fromLambda(handler);
