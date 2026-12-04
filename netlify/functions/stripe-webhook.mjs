@@ -1,6 +1,8 @@
-const crypto = require('crypto');
-const bookingsDb = require('../../lib/bookings-db');
-const { sendBookingEmails } = require('../../lib/mailer');
+import { fromLambda } from '../../lib/lambda-adapter.mjs';
+import crypto from 'crypto';
+import bookingsDb from '../../lib/bookings-db.js';
+import deliverBookingEmailsModule from '../../lib/booking-emails.js';
+const { deliverBookingEmails } = deliverBookingEmailsModule;
 
 // Helper function for better logging
 function logEvent(level, message, data = '') {
@@ -64,7 +66,7 @@ function verifyStripeSignature(rawBody, header, secret) {
   }
 }
 
-exports.handler = async (event) => {
+const handler = async (event) => {
   logEvent('INFO', '🔔 [WEBHOOK] Request received');
   
   try {
@@ -124,6 +126,10 @@ exports.handler = async (event) => {
       stripeEvent.type === 'checkout.session.completed' ||
       stripeEvent.type === 'checkout.session.async_payment_succeeded'
     ) {
+      if (!session || !session.id) {
+        logEvent('WARN', '❌ [WEBHOOK] Event has no session object; ignoring');
+        return json(200, { received: true, ignored: true });
+      }
       logEvent('INFO', '💳 [WEBHOOK] Checkout completed:', session.id);
 
       if (stripeEvent.type === 'checkout.session.completed' && session.payment_status === 'unpaid') {
@@ -152,35 +158,32 @@ exports.handler = async (event) => {
       });
       logEvent('INFO', '✅ [WEBHOOK] Booking confirmed in database:', session.id);
 
-      // 2. Send confirmation + admin emails (only once, even if Stripe retries)
-      if (await bookingsDb.claimEmailSend(session.id)) {
-        try {
-          const totalParticipants = await bookingsDb.countConfirmed(workshopId);
-          await sendBookingEmails({
-            userName: name,
-            userEmail,
-            workshopTitle: workshopTitle || workshopId,
-            bookingRef: session.client_reference_id || session.id,
-            totalParticipants
-          });
-          logEvent('INFO', '✅ [WEBHOOK] Booking emails sent');
-        } catch (emailError) {
-          // Release the claim and return 500 so Stripe retries the emails later.
-          await bookingsDb.releaseEmailSend(session.id);
-          logEvent('ERROR', '❌ [EMAIL] Send failed:', `${emailError.code || ''} ${emailError.responseCode || ''} ${emailError.message}`);
-          if (emailError.responseCode === 403 || /domain is not verified/i.test(emailError.message || '')) {
-            logEvent('ERROR', '❌ [EMAIL] The sending domain is not verified in Resend. Verify julieannbrown.com.au under Domains in the Resend dashboard; Stripe retries will then send the emails.');
-          }
-          return json(500, { error: 'Booking saved but email failed; Stripe will retry' });
-        }
-      } else {
+      // 2. Send confirmation + admin emails (only once, even if Stripe retries).
+      // The booking is already saved, so always acknowledge Stripe with 200.
+      // If the email fails, the scheduled retry-booking-emails job resends it;
+      // returning 500 here would make Stripe retry (and eventually disable)
+      // the webhook endpoint for a problem it can't fix.
+      const result = await deliverBookingEmails({
+        sessionId: session.id,
+        workshopId,
+        workshopTitle,
+        name,
+        email: userEmail,
+        bookingRef: session.client_reference_id || session.id
+      });
+      if (result.sent) {
+        logEvent('INFO', '✅ [WEBHOOK] Booking emails sent');
+      } else if (result.alreadySent) {
         logEvent('INFO', 'ℹ️ [WEBHOOK] Emails already sent for this booking');
+      } else {
+        logEvent('ERROR', '❌ [WEBHOOK] Booking saved but email failed; queued for retry:', result.error);
+        return json(200, { received: true, bookingSaved: true, emailSent: false, emailError: result.error });
       }
     } else if (
       stripeEvent.type === 'checkout.session.expired' ||
       stripeEvent.type === 'checkout.session.async_payment_failed'
     ) {
-      await bookingsDb.markExpired(session.id);
+      if (session && session.id) await bookingsDb.markExpired(session.id);
       logEvent('INFO', '⏱️ [WEBHOOK] Booking marked expired:', session.id);
     } else {
       logEvent('INFO', 'ℹ️ [WEBHOOK] Event ignored (type: ' + stripeEvent.type + ')');
@@ -203,3 +206,5 @@ exports.handler = async (event) => {
     };
   }
 };
+
+export default fromLambda(handler);

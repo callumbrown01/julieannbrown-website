@@ -1,5 +1,6 @@
-const https = require('https');
-const bookingsDb = require('../../lib/bookings-db');
+import { fromLambda } from '../../lib/lambda-adapter.mjs';
+import https from 'https';
+import bookingsDb from '../../lib/bookings-db.js';
 
 // Convert nested object to Stripe form-encoded format
 function encodeStripePayload(obj, prefix = '') {
@@ -99,7 +100,7 @@ async function createStripeCheckout(email, workshopId, workshopTitle, price, use
   });
 }
 
-exports.handler = async (event) => {
+const handler = async (event) => {
   // Handle CORS preflight
   if (event.httpMethod === 'OPTIONS') {
     return {
@@ -195,3 +196,5 @@ exports.handler = async (event) => {
     body: JSON.stringify({ error: 'Method not allowed' })
   };
 };
+
+export default fromLambda(handler);
