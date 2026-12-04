@@ -1,124 +1,219 @@
 const crypto = require('crypto');
-const bookingsDb = require('../../lib/bookings-db');
-const { sendBookingEmails } = require('../../lib/mailer');
+const fs = require('fs');
+const path = require('path');
 
-const SIGNATURE_TOLERANCE_SECONDS = 300;
+const BOOKINGS_FILE = path.join(__dirname, '../../data/bookings.json');
 
-// Verify the Stripe-Signature header against the raw request body.
-function verifyStripeSignature(rawBody, header, secret) {
-  const parts = header.split(',').map(p => p.trim());
-  const timestamp = parts.find(p => p.startsWith('t='))?.slice(2);
-  const signatures = parts.filter(p => p.startsWith('v1=')).map(p => p.slice(3));
-  if (!timestamp || signatures.length === 0) return false;
+console.log('🔔 [WEBHOOK] Module loaded');
 
-  const age = Math.abs(Math.floor(Date.now() / 1000) - Number(timestamp));
-  if (!Number.isFinite(age) || age > SIGNATURE_TOLERANCE_SECONDS) return false;
-
-  const expected = crypto
-    .createHmac('sha256', secret)
-    .update(`${timestamp}.`)
-    .update(rawBody)
-    .digest();
-
-  // Stripe may send several v1 signatures (e.g. while rolling secrets).
-  return signatures.some(sig => {
-    const given = Buffer.from(sig, 'hex');
-    return given.length === expected.length && crypto.timingSafeEqual(given, expected);
-  });
+// Simple file-based booking storage
+function getBookings() {
+  try {
+    if (!fs.existsSync(BOOKINGS_FILE)) {
+      fs.writeFileSync(BOOKINGS_FILE, '{}', 'utf-8');
+    }
+    return JSON.parse(fs.readFileSync(BOOKINGS_FILE, 'utf-8'));
+  } catch (error) {
+    console.error('❌ [WEBHOOK] Error reading bookings:', error.message);
+    return {};
+  }
 }
 
-const json = (statusCode, body) => ({ statusCode, body: JSON.stringify(body) });
-
-exports.handler = async (event) => {
-  if (event.httpMethod !== 'POST') return json(405, { error: 'Method not allowed' });
-
-  const signature = event.headers['stripe-signature'] || event.headers['Stripe-Signature'];
-  const secret = process.env.STRIPE_WEBHOOK_SECRET;
-  if (!signature) return json(400, { error: 'Missing stripe-signature header' });
-  if (!secret) {
-    console.error('❌ [WEBHOOK] STRIPE_WEBHOOK_SECRET not configured');
-    return json(500, { error: 'Webhook secret not configured' });
-  }
-
-  // Netlify may deliver the body base64-encoded; the signature is computed over the raw bytes.
-  const rawBody = Buffer.from(event.body || '', event.isBase64Encoded ? 'base64' : 'utf8');
-
-  if (!verifyStripeSignature(rawBody, signature, secret)) {
-    console.error('❌ [WEBHOOK] Signature verification failed (check STRIPE_WEBHOOK_SECRET matches this endpoint in Stripe)');
-    return json(400, { error: 'Invalid signature' });
-  }
-
-  let stripeEvent;
+function saveBookings(bookings) {
   try {
-    stripeEvent = JSON.parse(rawBody.toString('utf8'));
-  } catch {
-    return json(400, { error: 'Invalid JSON' });
+    fs.writeFileSync(BOOKINGS_FILE, JSON.stringify(bookings, null, 2), 'utf-8');
+    console.log('✅ [WEBHOOK] Bookings saved');
+  } catch (error) {
+    console.error('❌ [WEBHOOK] Error saving bookings:', error.message);
   }
+}
 
-  console.log(`📦 [WEBHOOK] ${stripeEvent.type} ${stripeEvent.id}`);
-  const session = stripeEvent.data?.object || {};
-  const { workshopId, workshopTitle, userName } = session.metadata || {};
-
+// Verify the Stripe-Signature header
+function verifyStripeSignature(rawBody, header, secret) {
+  console.log('🔔 [WEBHOOK] Verifying signature...');
+  
   try {
-    if (
-      stripeEvent.type === 'checkout.session.completed' ||
-      stripeEvent.type === 'checkout.session.async_payment_succeeded'
-    ) {
-      if (stripeEvent.type === 'checkout.session.completed' && session.payment_status === 'unpaid') {
-        console.log('⏳ [WEBHOOK] Session completed but payment still pending; waiting for async event');
-        return json(200, { received: true });
-      }
-
-      if (!workshopId) {
-        // Not one of our booking sessions — acknowledge so Stripe stops retrying.
-        console.log('ℹ️ [WEBHOOK] No workshopId metadata; ignoring');
-        return json(200, { received: true, ignored: true });
-      }
-
-      const userEmail = session.customer_email || session.customer_details?.email || null;
-      const name = userName || session.customer_details?.name || 'Guest';
-
-      await bookingsDb.confirmBooking({
-        sessionId: session.id,
-        workshopId,
-        workshopTitle,
-        name,
-        email: userEmail,
-        paymentId: session.payment_intent || null
-      });
-      console.log(`✅ [WEBHOOK] Booking ${session.id} confirmed`);
-
-      // Only the first delivery of this event sends emails.
-      if (await bookingsDb.claimEmailSend(session.id)) {
-        try {
-          const totalParticipants = await bookingsDb.countConfirmed(workshopId);
-          await sendBookingEmails({
-            userName: name,
-            userEmail,
-            workshopTitle: workshopTitle || workshopId,
-            bookingRef: session.client_reference_id || session.id,
-            totalParticipants
-          });
-        } catch (emailError) {
-          // Release the claim and return 500 so Stripe retries the emails later.
-          await bookingsDb.releaseEmailSend(session.id);
-          console.error(`❌ [EMAIL] ${emailError.code || ''} ${emailError.responseCode || ''} ${emailError.message}`);
-          return json(500, { error: 'Booking saved but email failed; Stripe will retry' });
-        }
-      } else {
-        console.log('ℹ️ [WEBHOOK] Emails already sent for this booking');
-      }
-    } else if (
-      stripeEvent.type === 'checkout.session.expired' ||
-      stripeEvent.type === 'checkout.session.async_payment_failed'
-    ) {
-      await bookingsDb.markExpired(session.id);
-      console.log(`⏱️ [WEBHOOK] Booking ${session.id} marked expired`);
+    const parts = header.split(',').map(p => p.trim());
+    const timestamp = parts.find(p => p.startsWith('t='))?.slice(2);
+    const signatures = parts.filter(p => p.startsWith('v1=')).map(p => p.slice(3));
+    
+    if (!timestamp || signatures.length === 0) {
+      console.log('❌ [WEBHOOK] Missing timestamp or signatures in header');
+      return false;
     }
 
-    return json(200, { received: true });
+    const age = Math.abs(Math.floor(Date.now() / 1000) - Number(timestamp));
+    if (!Number.isFinite(age) || age > 300) {
+      console.log('❌ [WEBHOOK] Signature too old:', age, 'seconds');
+      return false;
+    }
+
+    const expected = crypto
+      .createHmac('sha256', secret)
+      .update(`${timestamp}.`)
+      .update(rawBody)
+      .digest();
+
+    const verified = signatures.some(sig => {
+      const given = Buffer.from(sig, 'hex');
+      return given.length === expected.length && crypto.timingSafeEqual(given, expected);
+    });
+
+    if (verified) {
+      console.log('✅ [WEBHOOK] Signature verified');
+    } else {
+      console.log('❌ [WEBHOOK] Signature mismatch');
+    }
+    
+    return verified;
   } catch (error) {
-    console.error(`❌ [WEBHOOK] ${error.message}`, error.stack);
-    return json(500, { error: 'Webhook processing failed' });
+    console.error('❌ [WEBHOOK] Signature verification error:', error.message);
+    return false;
+  }
+}
+
+exports.handler = async (event) => {
+  console.log('🔔 [WEBHOOK] Request received');
+  
+  try {
+    if (event.httpMethod !== 'POST') {
+      console.log('❌ [WEBHOOK] Wrong method:', event.httpMethod);
+      return { 
+        statusCode: 405, 
+        body: JSON.stringify({ error: 'Method not allowed' }),
+        headers: { 'Content-Type': 'application/json' }
+      };
+    }
+
+    console.log('🔔 [WEBHOOK] POST request detected');
+
+    const signature = event.headers['stripe-signature'];
+    const secret = process.env.STRIPE_WEBHOOK_SECRET;
+
+    console.log('🔔 [WEBHOOK] Checking headers...');
+    console.log('   - Signature header:', signature ? 'present' : 'MISSING');
+    console.log('   - Secret env var:', secret ? 'set' : 'MISSING');
+
+    if (!signature) {
+      console.log('❌ [WEBHOOK] No stripe-signature header');
+      return { 
+        statusCode: 400, 
+        body: JSON.stringify({ error: 'Missing stripe-signature header' }),
+        headers: { 'Content-Type': 'application/json' }
+      };
+    }
+
+    if (!secret) {
+      console.log('❌ [WEBHOOK] STRIPE_WEBHOOK_SECRET not set in environment');
+      return { 
+        statusCode: 400, 
+        body: JSON.stringify({ error: 'Webhook secret not configured' }),
+        headers: { 'Content-Type': 'application/json' }
+      };
+    }
+
+    // Get raw body for signature verification
+    const rawBody = Buffer.from(event.body || '', event.isBase64Encoded ? 'base64' : 'utf8');
+
+    if (!verifyStripeSignature(rawBody, signature, secret)) {
+      console.log('❌ [WEBHOOK] Signature verification failed');
+      return { 
+        statusCode: 403, 
+        body: JSON.stringify({ error: 'Invalid signature' }),
+        headers: { 'Content-Type': 'application/json' }
+      };
+    }
+
+    // Parse the event
+    const stripeEvent = JSON.parse(event.body);
+    console.log('📦 [WEBHOOK] Event type:', stripeEvent.type);
+
+    if (stripeEvent.type === 'checkout.session.completed') {
+      const session = stripeEvent.data.object;
+      console.log('💳 [WEBHOOK] Payment completed:', session.id);
+      
+      const { workshopId, workshopTitle, userName } = session.metadata || {};
+      const userEmail = session.customer_email;
+
+      console.log('💳 [WEBHOOK] Workshop:', workshopId);
+      console.log('💳 [WEBHOOK] User:', userName, '<' + userEmail + '>');
+
+      if (!workshopId || !userName) {
+        console.log('❌ [WEBHOOK] Missing metadata');
+        return { 
+          statusCode: 400, 
+          body: JSON.stringify({ error: 'Missing metadata' }),
+          headers: { 'Content-Type': 'application/json' }
+        };
+      }
+
+      // Update booking
+      const bookings = getBookings();
+      if (!bookings[workshopId]) {
+        bookings[workshopId] = [];
+      }
+
+      const bookingIndex = bookings[workshopId].findIndex(
+        b => b.stripeSessionId === session.id
+      );
+
+      console.log('💾 [WEBHOOK] Looking for booking, found at index:', bookingIndex);
+
+      if (bookingIndex !== -1) {
+        console.log('💾 [WEBHOOK] Updating existing booking');
+        bookings[workshopId][bookingIndex].status = 'confirmed';
+        bookings[workshopId][bookingIndex].confirmedAt = new Date().toISOString();
+        bookings[workshopId][bookingIndex].stripePaymentId = session.payment_intent;
+      } else {
+        console.log('💾 [WEBHOOK] Creating new booking entry');
+        bookings[workshopId].push({
+          id: session.id,
+          name: userName,
+          email: userEmail,
+          status: 'confirmed',
+          stripeSessionId: session.id,
+          createdAt: new Date().toISOString(),
+          confirmedAt: new Date().toISOString(),
+          stripePaymentId: session.payment_intent,
+          workshopTitle: workshopTitle
+        });
+      }
+
+      saveBookings(bookings);
+      console.log('✅ [WEBHOOK] Booking confirmed');
+    } else if (stripeEvent.type === 'checkout.session.expired') {
+      const session = stripeEvent.data.object;
+      const { workshopId } = session.metadata || {};
+      
+      if (workshopId) {
+        const bookings = getBookings();
+        if (bookings[workshopId]) {
+          const bookingIndex = bookings[workshopId].findIndex(b => b.stripeSessionId === session.id);
+          if (bookingIndex !== -1) {
+            bookings[workshopId][bookingIndex].status = 'payment_expired';
+            saveBookings(bookings);
+            console.log('⏱️ [WEBHOOK] Booking marked expired');
+          }
+        }
+      }
+    } else {
+      console.log('ℹ️ [WEBHOOK] Event ignored (type: ' + stripeEvent.type + ')');
+    }
+
+    console.log('✅ [WEBHOOK] Complete');
+    return { 
+      statusCode: 200, 
+      body: JSON.stringify({ received: true }),
+      headers: { 'Content-Type': 'application/json' }
+    };
+
+  } catch (error) {
+    console.error('❌ [WEBHOOK] EXCEPTION:', error.message);
+    console.error('❌ [WEBHOOK] Stack:', error.stack);
+    return { 
+      statusCode: 500, 
+      body: JSON.stringify({ error: error.message }),
+      headers: { 'Content-Type': 'application/json' }
+    };
   }
 };
