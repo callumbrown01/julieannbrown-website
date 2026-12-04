@@ -1,40 +1,5 @@
 const https = require('https');
-const fs = require('fs');
-const path = require('path');
-
-// In-memory bookings storage (for production, use Netlify Blobs or external DB)
-const BOOKINGS_FILE = path.join(__dirname, '../../data/bookings.json');
-
-// Ensure bookings file exists
-function ensureBookingsFile() {
-  try {
-    if (!fs.existsSync(BOOKINGS_FILE)) {
-      fs.writeFileSync(BOOKINGS_FILE, JSON.stringify({}), 'utf-8');
-    }
-  } catch (error) {
-    console.error('Error ensuring bookings file:', error);
-  }
-}
-
-// Get all bookings
-function getBookings() {
-  ensureBookingsFile();
-  try {
-    return JSON.parse(fs.readFileSync(BOOKINGS_FILE, 'utf-8'));
-  } catch {
-    return {};
-  }
-}
-
-// Save bookings
-function saveBookings(bookings) {
-  ensureBookingsFile();
-  try {
-    fs.writeFileSync(BOOKINGS_FILE, JSON.stringify(bookings, null, 2), 'utf-8');
-  } catch (error) {
-    console.error('Error saving bookings:', error);
-  }
-}
+const bookingsDb = require('../../lib/bookings-db');
 
 // Convert nested object to Stripe form-encoded format
 function encodeStripePayload(obj, prefix = '') {
@@ -151,7 +116,7 @@ exports.handler = async (event) => {
   // Handle POST - create booking
   if (event.httpMethod === 'POST') {
     try {
-      const { name, email, workshopId, workshopTitle, price } = JSON.parse(event.body);
+      const { name, email, phone, workshopId, workshopTitle, price } = JSON.parse(event.body);
 
       if (!name || !email || !workshopId || !workshopTitle || !price) {
         return {
@@ -164,24 +129,15 @@ exports.handler = async (event) => {
       // Create Stripe checkout session
       const session = await createStripeCheckout(email, workshopId, workshopTitle, price, name);
 
-      // Store temporary booking (pending payment)
-      const bookings = getBookings();
-      if (!bookings[workshopId]) {
-        bookings[workshopId] = [];
-      }
-
-      const booking = {
-        id: session.id,
-        name: name,
-        email: email,
-        status: 'pending_payment',
-        stripeSessionId: session.id,
-        createdAt: new Date().toISOString(),
-        workshopTitle: workshopTitle
-      };
-
-      bookings[workshopId].push(booking);
-      saveBookings(bookings);
+      // Store pending booking; the Stripe webhook confirms it after payment
+      await bookingsDb.createPendingBooking({
+        sessionId: session.id,
+        workshopId,
+        workshopTitle,
+        name,
+        email,
+        phone
+      });
 
       return {
         statusCode: 200,
@@ -218,13 +174,13 @@ exports.handler = async (event) => {
       };
     }
 
-    const bookings = getBookings();
-    const workshopBookings = bookings[workshop] || [];
+    // Public endpoint: only expose the confirmed count, not personal details
+    const confirmedCount = await bookingsDb.countConfirmed(workshop);
 
     return {
       statusCode: 200,
       headers: { 'Access-Control-Allow-Origin': '*' },
-      body: JSON.stringify({ bookings: workshopBookings })
+      body: JSON.stringify({ workshopId: workshop, confirmedCount })
     };
   }
 

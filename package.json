@@ -16,6 +16,7 @@
   "author": "Callum Brown",
   "license": "MIT",
   "dependencies": {
+    "@netlify/database": "^2.0.4",
     "nodemailer": "^6.9.7",
     "stripe": "^14.0.0"
   },
