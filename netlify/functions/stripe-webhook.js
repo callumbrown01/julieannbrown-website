@@ -1,85 +1,9 @@
 const crypto = require('crypto');
-const { confirmBooking, claimEmailSend, releaseEmailSend, markExpired, countConfirmed } = require('../../lib/bookings-db');
+const https = require('https');
 
 console.log('🔔 [WEBHOOK] Module loaded');
 
-// Save booking to GitHub
-async function saveBookingToGithub(bookingData) {
-  const githubToken = process.env.GITHUB_TOKEN;
-  if (!githubToken) {
-    console.warn('⚠️ [WEBHOOK] GITHUB_TOKEN not set - skipping GitHub save');
-    return;
-  }
-
-  try {
-    // Get current bookings.json from GitHub
-    const getResponse = await fetch(
-      'https://api.github.com/repos/callumbrown01/julieannbrown-website/contents/data/bookings.json',
-      {
-        headers: {
-          Authorization: `token ${githubToken}`,
-          Accept: 'application/vnd.github.v3+json'
-        }
-      }
-    );
-
-    if (!getResponse.ok) {
-      console.error('❌ [WEBHOOK] Could not fetch current bookings.json from GitHub');
-      return;
-    }
-
-    const currentFile = await getResponse.json();
-    const currentBookings = JSON.parse(Buffer.from(currentFile.content, 'base64').toString());
-    
-    // Merge new booking
-    const workshopId = bookingData.workshopId;
-    if (!currentBookings[workshopId]) {
-      currentBookings[workshopId] = [];
-    }
-    
-    // Add or update booking
-    const bookingIndex = currentBookings[workshopId].findIndex(
-      b => b.stripeSessionId === bookingData.stripeSessionId
-    );
-    
-    if (bookingIndex !== -1) {
-      currentBookings[workshopId][bookingIndex] = bookingData;
-    } else {
-      currentBookings[workshopId].push(bookingData);
-    }
-
-    // Save updated bookings.json
-    const saveResponse = await fetch(
-      'https://api.github.com/repos/callumbrown01/julieannbrown-website/contents/data/bookings.json',
-      {
-        method: 'PUT',
-        headers: {
-          Authorization: `token ${githubToken}`,
-          Accept: 'application/vnd.github.v3+json',
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          message: `Webhook: Booking confirmed for ${bookingData.workshopTitle} - ${bookingData.name}`,
-          content: Buffer.from(JSON.stringify(currentBookings, null, 2)).toString('base64'),
-          sha: currentFile.sha,
-          committer: {
-            name: 'Stripe Webhook Bot',
-            email: 'noreply@julieannbrown.com.au'
-          }
-        })
-      }
-    );
-
-    if (!saveResponse.ok) {
-      console.error('❌ [WEBHOOK] Could not save to GitHub:', await saveResponse.text());
-      return;
-    }
-
-    console.log('✅ [WEBHOOK] Booking saved to GitHub');
-  } catch (error) {
-    console.error('❌ [WEBHOOK] Error saving to GitHub:', error.message);
-  }
-}
+// Verify the Stripe-Signature header
 function verifyStripeSignature(rawBody, header, secret) {
   console.log('🔔 [WEBHOOK] Verifying signature...');
   
@@ -123,6 +47,122 @@ function verifyStripeSignature(rawBody, header, secret) {
   }
 }
 
+// Process enrollment - placeholder for next steps
+async function processEnrollment(bookingData) {
+  console.log('🎓 [ENROLLMENT] Starting enrollment process');
+  console.log('🎓 [ENROLLMENT] Booking:', bookingData);
+  
+  try {
+    // TODO: Add enrollment processing steps here
+    // This could include:
+    // - Sending confirmation email
+    // - Creating user account
+    // - Updating class roster
+    // - Sending calendar invite
+    // - Other business logic
+    
+    console.log('✅ [ENROLLMENT] Placeholder function called successfully');
+    return true;
+  } catch (error) {
+    console.error('❌ [ENROLLMENT] Error in enrollment process:', error.message);
+    throw error;
+  }
+}
+
+// Save booking via admin API (same method used by admin.js)
+async function saveBookingToGithub(bookingData) {
+  const githubToken = process.env.GITHUB_TOKEN;
+  if (!githubToken) {
+    console.warn('⚠️ [WEBHOOK] GITHUB_TOKEN not set - skipping GitHub save');
+    return;
+  }
+
+  try {
+    // Set a timeout for GitHub operations
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 10000);
+
+    // Get current bookings.json from GitHub
+    const getResponse = await fetch(
+      'https://api.github.com/repos/callumbrown01/julieannbrown-website/contents/data/bookings.json',
+      {
+        signal: controller.signal,
+        headers: {
+          'Authorization': `token ${githubToken}`,
+          'Accept': 'application/vnd.github.v3+json'
+        }
+      }
+    );
+
+    if (!getResponse.ok) {
+      console.error('❌ [WEBHOOK] GitHub fetch failed:', getResponse.status);
+      clearTimeout(timeoutId);
+      return;
+    }
+
+    const currentFile = await getResponse.json();
+    const currentBookings = JSON.parse(Buffer.from(currentFile.content, 'base64').toString());
+    
+    // Merge new booking
+    const workshopId = bookingData.workshopId;
+    if (!currentBookings[workshopId]) {
+      currentBookings[workshopId] = [];
+    }
+    
+    // Add or update booking
+    const bookingIndex = currentBookings[workshopId].findIndex(
+      b => b.stripeSessionId === bookingData.stripeSessionId
+    );
+    
+    if (bookingIndex !== -1) {
+      currentBookings[workshopId][bookingIndex] = bookingData;
+      console.log('💾 [WEBHOOK] Updated existing booking');
+    } else {
+      currentBookings[workshopId].push(bookingData);
+      console.log('💾 [WEBHOOK] Added new booking');
+    }
+
+    // Save updated bookings.json
+    const saveResponse = await fetch(
+      'https://api.github.com/repos/callumbrown01/julieannbrown-website/contents/data/bookings.json',
+      {
+        method: 'PUT',
+        signal: controller.signal,
+        headers: {
+          'Authorization': `token ${githubToken}`,
+          'Accept': 'application/vnd.github.v3+json',
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          message: `Webhook: Booking confirmed for ${bookingData.workshopTitle} - ${bookingData.name}`,
+          content: Buffer.from(JSON.stringify(currentBookings, null, 2)).toString('base64'),
+          sha: currentFile.sha,
+          committer: {
+            name: 'Stripe Webhook Bot',
+            email: 'noreply@julieannbrown.com.au'
+          }
+        })
+      }
+    );
+
+    clearTimeout(timeoutId);
+
+    if (!saveResponse.ok) {
+      const errorText = await saveResponse.text();
+      console.error('❌ [WEBHOOK] GitHub save failed:', saveResponse.status, errorText);
+      return;
+    }
+
+    console.log('✅ [WEBHOOK] Booking saved to GitHub');
+  } catch (error) {
+    if (error.name === 'AbortError') {
+      console.error('❌ [WEBHOOK] GitHub operation timeout');
+    } else {
+      console.error('❌ [WEBHOOK] Error saving to GitHub:', error.message);
+    }
+  }
+}
+
 exports.handler = async (event) => {
   console.log('🔔 [WEBHOOK] Request received');
   
@@ -135,8 +175,6 @@ exports.handler = async (event) => {
         headers: { 'Content-Type': 'application/json' }
       };
     }
-
-    console.log('🔔 [WEBHOOK] POST request detected');
 
     const signature = event.headers['stripe-signature'];
     const secret = process.env.STRIPE_WEBHOOK_SECRET;
@@ -155,7 +193,7 @@ exports.handler = async (event) => {
     }
 
     if (!secret) {
-      console.log('❌ [WEBHOOK] STRIPE_WEBHOOK_SECRET not set in environment');
+      console.log('❌ [WEBHOOK] STRIPE_WEBHOOK_SECRET not set');
       return { 
         statusCode: 400, 
         body: JSON.stringify({ error: 'Webhook secret not configured' }),
@@ -198,89 +236,36 @@ exports.handler = async (event) => {
         };
       }
 
-      try {
-        // 1. Save to Netlify Database
-        console.log('💾 [WEBHOOK] Saving to Netlify Database...');
-        const dbRow = await confirmBooking({
-          sessionId: session.id,
-          workshopId: workshopId,
-          workshopTitle: workshopTitle,
-          name: userName,
-          email: userEmail,
-          paymentId: session.payment_intent
-        });
-        console.log('✅ [WEBHOOK] Saved to Netlify Database:', dbRow);
-
-        // 2. Claim email send right (to prevent duplicates from retries)
-        const shouldSendEmail = await claimEmailSend(session.id);
-        console.log('💌 [WEBHOOK] Email send claimed:', shouldSendEmail);
-
-        if (shouldSendEmail) {
-          // 3. Count total confirmed participants
-          const totalParticipants = await countConfirmed(workshopId);
-          console.log('📊 [WEBHOOK] Total confirmed participants:', totalParticipants);
-
-          // 4. Send confirmation email to customer
-          try {
-            const siteUrl = process.env.SITE_URL || 'https://julieannbrown.com.au';
-            const emailResponse = await fetch(`${siteUrl}/.netlify/functions/send-booking-confirmation`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                name: userName,
-                email: userEmail,
-                workshopTitle: workshopTitle,
-                bookingRef: session.id,
-                totalParticipants: totalParticipants
-              })
-            });
-            if (emailResponse.ok) {
-              console.log('✅ [WEBHOOK] Confirmation email sent to customer');
-            } else {
-              console.error('⚠️ [WEBHOOK] Email send returned:', emailResponse.status);
-            }
-          } catch (emailError) {
-            console.error('⚠️ [WEBHOOK] Error sending confirmation email:', emailError.message);
-            // Don't fail the webhook if email fails
-          }
-        }
-
-        // 5. Save to GitHub (bookings.json backup)
-        const bookingData = {
-          id: session.id,
-          name: userName,
-          email: userEmail,
-          status: 'confirmed',
-          stripeSessionId: session.id,
-          createdAt: new Date().toISOString(),
-          confirmedAt: new Date().toISOString(),
-          stripePaymentId: session.payment_intent,
-          workshopTitle: workshopTitle
-        };
-        
-        console.log('💾 [WEBHOOK] Saving to GitHub...');
-        await saveBookingToGithub(bookingData);
-
-        console.log('✅ [WEBHOOK] Booking confirmed successfully');
-      } catch (processingError) {
-        console.error('❌ [WEBHOOK] Error processing booking:', processingError.message);
-        console.error('❌ [WEBHOOK] Stack:', processingError.stack);
-        // Still return 200 to acknowledge receipt
-      }
-
-    } else if (stripeEvent.type === 'checkout.session.expired') {
-      const session = stripeEvent.data.object;
-      const { workshopId } = session.metadata || {};
+      // Create booking data
+      const bookingData = {
+        id: session.id,
+        name: userName,
+        email: userEmail,
+        status: 'confirmed',
+        stripeSessionId: session.id,
+        createdAt: new Date().toISOString(),
+        confirmedAt: new Date().toISOString(),
+        stripePaymentId: session.payment_intent,
+        workshopTitle: workshopTitle,
+        workshopId: workshopId
+      };
       
-      if (workshopId) {
-        try {
-          console.log('⏱️ [WEBHOOK] Marking booking as expired:', session.id);
-          await markExpired(session.id);
-          console.log('✅ [WEBHOOK] Booking marked expired');
-        } catch (error) {
-          console.error('⚠️ [WEBHOOK] Error marking expired:', error.message);
-        }
+      // Call enrollment function
+      try {
+        await processEnrollment(bookingData);
+        console.log('✅ [WEBHOOK] Enrollment initiated');
+      } catch (error) {
+        console.error('⚠️ [WEBHOOK] Enrollment failed:', error.message);
       }
+      
+      // Save booking to GitHub (fire and forget - don't block webhook response)
+      saveBookingToGithub(bookingData).catch(err => {
+        console.error('⚠️ [WEBHOOK] Background save failed:', err.message);
+      });
+
+      console.log('✅ [WEBHOOK] Webhook processed successfully');
+    } else if (stripeEvent.type === 'checkout.session.expired') {
+      console.log('⏱️ [WEBHOOK] Session expired:', stripeEvent.data.object.id);
     } else {
       console.log('ℹ️ [WEBHOOK] Event ignored (type: ' + stripeEvent.type + ')');
     }
