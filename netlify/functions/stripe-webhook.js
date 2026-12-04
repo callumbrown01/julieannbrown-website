@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { sendBookingEmails } = require('../../lib/mailer');
 
 const BOOKINGS_FILE = path.join(__dirname, '../../data/bookings.json');
 
@@ -181,6 +182,22 @@ exports.handler = async (event) => {
 
       saveBookings(bookings);
       console.log('✅ [WEBHOOK] Booking confirmed');
+
+      // Send confirmation emails to Jules and Callum
+      try {
+        const totalParticipants = bookings[workshopId].filter(b => b.status === 'confirmed').length;
+        await sendBookingEmails({
+          userName,
+          userEmail,
+          workshopTitle,
+          bookingRef: session.id,
+          totalParticipants
+        });
+        console.log('✅ [WEBHOOK] Confirmation emails sent');
+      } catch (emailError) {
+        console.error('⚠️ [WEBHOOK] Email sending failed:', emailError.message);
+        // Don't fail the webhook if email fails - the booking is already confirmed
+      }
     } else if (stripeEvent.type === 'checkout.session.expired') {
       const session = stripeEvent.data.object;
       const { workshopId } = session.metadata || {};
