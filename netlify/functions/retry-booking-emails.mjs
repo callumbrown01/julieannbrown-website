@@ -16,6 +16,8 @@ const handler = async () => {
       sessionId: row.stripe_session_id,
       workshopId: row.workshop_id,
       workshopTitle: row.workshop_title,
+      classId: row.class_id,
+      classLabel: row.class_label,
       name: row.name,
       email: row.email,
       bookingRef: row.stripe_session_id

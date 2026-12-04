@@ -5,7 +5,11 @@ const GITHUB_REPO = 'julieannbrown-website';
 // ─── DATA ──────────────────────────────────────────────────────────
 let workshopsData = [];
 let currentEnrolWorkshop = null;
+let currentEnrolClass = null;
 let currentGiftCardWorkshop = null;
+let classAvailability = {}; // "workshopId:classId" -> { remaining, capacity, started }
+let availabilityLoaded = false;
+let selectedClassId = null;
 
 // ─── INIT ──────────────────────────────────────────────────────────
 async function initWorkshops() {
@@ -19,6 +23,52 @@ async function initWorkshops() {
     workshopsData = [];
   }
   renderWorkshops();
+  loadAvailability();
+  showReturnMessage();
+}
+
+async function loadAvailability() {
+  try {
+    const res = await fetch('/.netlify/functions/create-booking', { cache: 'no-store' });
+    if (!res.ok) throw new Error('Failed to load availability');
+    classAvailability = (await res.json()).classes || {};
+    availabilityLoaded = true;
+  } catch (e) {
+    console.error('Failed to load class availability:', e);
+  }
+  renderWorkshops();
+  if (typeof refreshCalendarAvailability === 'function') refreshCalendarAvailability();
+}
+
+function getClassAvailability(workshop, cls) {
+  const key = `${workshop.id}:${cls.id}`;
+  const info = classAvailability[key];
+  const capacity = workshop.maxParticipants || 4;
+  const today = new Date().toISOString().slice(0, 10);
+  const started = info ? info.started : cls.dates[0] < today;
+  const remaining = info ? info.remaining : capacity;
+  return { remaining, capacity, started, full: remaining <= 0, bookable: !started && remaining > 0 };
+}
+
+function isWorkshopSoldOut(workshop) {
+  if (!availabilityLoaded || !Array.isArray(workshop.sessions) || workshop.sessions.length === 0) return false;
+  return workshop.sessions.every(cls => !getClassAvailability(workshop, cls).bookable);
+}
+
+function showReturnMessage() {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('success') === 'true') {
+    alert('Thank you! Your payment was received and your place is booked. A confirmation email is on its way.');
+  } else if (params.get('cancelled') === 'true') {
+    alert('Your booking was cancelled and you have not been charged.');
+  } else {
+    return;
+  }
+  history.replaceState(null, '', window.location.pathname);
+}
+
+function escapeHtml(str) {
+  return String(str).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
 // ─── RENDER ───────────────────────────────────────────────────────
@@ -33,7 +83,8 @@ function renderWorkshops() {
 
   workshopsData.forEach(workshop => {
     const div = document.createElement('div');
-    div.className = 'workshop-card';
+    const soldOut = isWorkshopSoldOut(workshop);
+    div.className = 'workshop-card' + (soldOut ? ' sold-out' : '');
     div.onclick = () => openWorkshopInfo(workshop.id);
 
     const imageHtml = workshop.image ? `<img src="${workshop.image}" alt="${workshop.title}" class="workshop-image">` : '';
@@ -42,6 +93,7 @@ function renderWorkshops() {
       ${imageHtml}
       <div class="workshop-overlay">
         <h3>${workshop.title}</h3>
+        ${soldOut ? '<span class="workshop-full-badge">Fully booked</span>' : ''}
       </div>
     `;
     container.appendChild(div);
@@ -49,7 +101,7 @@ function renderWorkshops() {
 }
 
 // ─── WORKSHOP INFO MODAL ───────────────────────────────────────────
-function openWorkshopInfo(workshopId) {
+function openWorkshopInfo(workshopId, preselectClassId) {
   const workshop = workshopsData.find(w => w.id === workshopId);
   if (!workshop || !workshop.modalContent) return;
 
@@ -66,7 +118,7 @@ function openWorkshopInfo(workshopId) {
   let html = `<h2>${content.title}</h2>`;
 
   if (content.dates) {
-    html += `<div class="workshop-detail"><strong>Dates:</strong> ${content.dates}</div>`;
+    html += `<div class="workshop-detail"><strong>Dates:</strong> ${content.dates.split('\n').join('<br>')}</div>`;
   }
 
   if (content.time) {
@@ -85,11 +137,31 @@ function openWorkshopInfo(workshopId) {
     html += `<div class="workshop-description-full">${content.description.split('\n').join('<br>')}</div>`;
   }
 
-  // Add action buttons if not a placeholder
-  if (!workshop.isPlaceholder) {
+  const hasClasses = Array.isArray(workshop.sessions) && workshop.sessions.length > 0;
+  selectedClassId = null;
+
+  if (!workshop.isPlaceholder && hasClasses) {
+    html += `<div class="class-picker"><h3>Choose your class</h3><div class="class-options">`;
+    workshop.sessions.forEach(cls => {
+      const a = getClassAvailability(workshop, cls);
+      let status;
+      if (a.started) status = 'Booking closed';
+      else if (a.full) status = 'Full';
+      else if (!availabilityLoaded) status = `Max ${a.capacity} participants`;
+      else status = `${a.remaining} of ${a.capacity} places left`;
+      html += `
+        <button type="button" class="class-option${a.bookable ? '' : ' is-full'}" data-class-id="${escapeHtml(cls.id)}"
+          ${a.bookable ? '' : 'disabled aria-disabled="true"'} onclick="selectClass('${escapeHtml(cls.id)}')">
+          <span class="class-option-label">${escapeHtml(cls.label)}</span>
+          <span class="class-option-status">${status}</span>
+        </button>`;
+    });
+    html += `</div></div>`;
+
+    const anyBookable = workshop.sessions.some(cls => getClassAvailability(workshop, cls).bookable);
     html += `
       <div class="workshop-modal-actions">
-        <button class="btn-workshop-book" onclick="openEnrolForm('${workshop.id}')">Book</button>
+        <button class="btn-workshop-book" id="workshop-book-btn" disabled onclick="openEnrolForm('${workshop.id}')">${anyBookable ? 'Select a class to book' : 'Fully booked'}</button>
         <button class="btn-workshop-email" onclick="openEmailModal()">Unsure? Email me</button>
       </div>
     `;
@@ -105,6 +177,23 @@ function openWorkshopInfo(workshopId) {
 
   body.innerHTML = html;
   modal.classList.remove('hidden');
+
+  if (preselectClassId) {
+    const cls = (workshop.sessions || []).find(c => c.id === preselectClassId);
+    if (cls && getClassAvailability(workshop, cls).bookable) selectClass(preselectClassId);
+  }
+}
+
+function selectClass(classId) {
+  selectedClassId = classId;
+  document.querySelectorAll('.class-option').forEach(btn => {
+    btn.classList.toggle('selected', btn.dataset.classId === classId);
+  });
+  const bookBtn = document.getElementById('workshop-book-btn');
+  if (bookBtn) {
+    bookBtn.disabled = false;
+    bookBtn.textContent = 'Book';
+  }
 }
 
 function closeWorkshopInfo() {
@@ -115,12 +204,23 @@ function closeWorkshopInfo() {
 function openEnrolForm(workshopId) {
   const workshop = workshopsData.find(w => w.id === workshopId);
   if (!workshop) return;
+  const cls = (workshop.sessions || []).find(c => c.id === selectedClassId);
+  if (!cls) {
+    alert('Please choose a class date first.');
+    return;
+  }
 
   currentEnrolWorkshop = workshop;
+  currentEnrolClass = cls;
 
   // Reset form
   document.getElementById('enrol-form').reset();
   document.getElementById('enrol-modal-title').textContent = `Enrol in: ${workshop.title}`;
+  const investment = workshop.modalContent && workshop.modalContent.investment;
+  document.getElementById('enrol-cost-label').innerHTML =
+    `<strong>Class:</strong> ${escapeHtml(cls.label)}` +
+    (workshop.modalContent && workshop.modalContent.time ? `<br><strong>Time:</strong> ${escapeHtml(workshop.modalContent.time)}` : '') +
+    (investment ? `<br><strong>Investment:</strong> ${escapeHtml(investment)}` : '');
 
   // Show modal
   document.getElementById('enrol-modal').classList.remove('hidden');
@@ -130,12 +230,13 @@ function openEnrolForm(workshopId) {
 function closeEnrolForm() {
   document.getElementById('enrol-modal').classList.add('hidden');
   currentEnrolWorkshop = null;
+  currentEnrolClass = null;
 }
 
 async function submitEnrolForm(e) {
   e.preventDefault();
 
-  if (!currentEnrolWorkshop) return;
+  if (!currentEnrolWorkshop || !currentEnrolClass) return;
 
   const firstName = document.getElementById('enrol-first-name').value.trim();
   const lastName = document.getElementById('enrol-last-name').value.trim();
@@ -163,13 +264,22 @@ async function submitEnrolForm(e) {
         email: email,
         phone: phone,
         workshopId: currentEnrolWorkshop.id,
-        workshopTitle: currentEnrolWorkshop.title,
-        price: currentEnrolWorkshop.priceAUD
+        classId: currentEnrolClass.id
       })
     });
 
-    console.log('Response status:', response.status);
-    
+    if (response.status === 409) {
+      const data = await response.json().catch(() => ({}));
+      alert(data.error || 'Sorry, this class is now full. Please choose another date.');
+      submitBtn.disabled = false;
+      submitBtn.textContent = originalText;
+      const workshopId = currentEnrolWorkshop.id;
+      closeEnrolForm();
+      await loadAvailability();
+      openWorkshopInfo(workshopId);
+      return;
+    }
+
     if (!response.ok) {
       const errorText = await response.text();
       console.error('Response not OK:', response.status, errorText);
@@ -180,7 +290,6 @@ async function submitEnrolForm(e) {
     }
 
     const data = await response.json();
-    console.log('Response data:', data);
 
     if (data.success && data.checkoutUrl) {
       // Redirect to Stripe checkout
@@ -214,15 +323,18 @@ function openTermsModal(e) {
     
     <h3>Privacy</h3>
     <p>The information collected for the booking of these workshops is intended only for administration purposes.</p>
-    <p>By booking with us we assume you may be interested in similar events and therefore we may contact you regarding future opportunities.</p>
+    <p>By booking with me I assume you may be interested in similar events and therefore I may contact you regarding future opportunities.</p>
     <p>Photography may be taken during these events that may be used in future promotion.</p>
     <p>Please advise if you wish to opt-out of your image being reproduced.</p>
-    <p>Participants must seek permission to take photographs during the workshops. Video recording is prohibited for the duration of the workshops.</p>
+    <p>Participants must seek permission to take photographs during the workshops.</p>
+    <p>Video recording is prohibited for the duration of the workshops.</p>
     
     <h3>Securing Your Place</h3>
     <p>Your place is secured in the selected class or workshop upon full payment. You will receive confirmation and further details via email within the 24 hours after booking.</p>
     
     <h3>Cancellation Policy</h3>
+    <p>My aim is to help you achieve your painting goals so please consider alternative dates prior to cancelling.</p>
+    <p>Due to the small group size, advance preparation and purchasing of materials the following applies:</p>
     <ul>
       <li>More than seven days prior will receive a full refund less a $50 administration fee</li>
       <li>Within seven days if your position is filled you will receive a full refund less a $50 administration fee</li>
@@ -273,7 +385,7 @@ function openGiftCardForm() {
 
   workshopsData.forEach(workshop => {
     // Skip gift card itself and "Create Your Own" (no specific dates)
-    if (workshop.id !== 'w6' && workshop.id !== 'w3' && workshop.modalContent && workshop.modalContent.dates) {
+    if (Array.isArray(workshop.sessions) && workshop.sessions.length > 0) {
       const option = document.createElement('option');
       option.value = workshop.id;
       option.textContent = workshop.title;
@@ -306,7 +418,7 @@ document.addEventListener('DOMContentLoaded', () => {
           
           let infoHtml = `<strong>${content.title}</strong>`;
           if (content.dates) {
-            infoHtml += `<br>Dates: ${content.dates}`;
+            infoHtml += `<br>Dates: ${content.dates.split('\n').join(' ')}`;
           }
           if (content.time) {
             infoHtml += `<br>Time: ${content.time}`;

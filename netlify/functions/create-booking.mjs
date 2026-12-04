@@ -1,6 +1,7 @@
 import { fromLambda } from '../../lib/lambda-adapter.mjs';
 import https from 'https';
 import bookingsDb from '../../lib/bookings-db.mjs';
+import { findClass, listClasses } from '../../lib/workshop-catalog.mjs';
 
 // Convert nested object to Stripe form-encoded format
 function encodeStripePayload(obj, prefix = '') {
@@ -26,7 +27,7 @@ function encodeStripePayload(obj, prefix = '') {
 }
 
 // Create Stripe checkout session
-async function createStripeCheckout(email, workshopId, workshopTitle, price, userName) {
+async function createStripeCheckout({ email, workshopId, workshopTitle, price, userName, classId, classLabel, classDates }) {
   const stripeKey = process.env.STRIPE_SECRET_KEY;
   if (!stripeKey) {
     throw new Error('STRIPE_SECRET_KEY not configured in Netlify environment variables');
@@ -41,18 +42,23 @@ async function createStripeCheckout(email, workshopId, workshopTitle, price, use
     success_url: `${siteUrl}/workshops.html?success=true&workshop=${workshopId}`,
     cancel_url: `${siteUrl}/workshops.html?cancelled=true`,
     customer_email: email,
-    client_reference_id: `${workshopId}-${Date.now()}`,
+    client_reference_id: `${workshopId}-${classId}-${Date.now()}`,
+    // Short expiry so an abandoned checkout releases its seat quickly
+    expires_at: Math.floor(Date.now() / 1000) + 31 * 60,
     metadata: {
       workshopId: workshopId,
       workshopTitle: workshopTitle,
-      userName: userName
+      userName: userName,
+      classId: classId,
+      classLabel: classLabel,
+      classDates: classDates.join(',')
     },
     line_items: [
       {
         price_data: {
           currency: 'aud',
           product_data: {
-            name: workshopTitle
+            name: `${workshopTitle} — ${classLabel}`
           },
           unit_amount: amount
         },
@@ -117,9 +123,9 @@ const handler = async (event) => {
   // Handle POST - create booking
   if (event.httpMethod === 'POST') {
     try {
-      const { name, email, workshopId, workshopTitle, price } = JSON.parse(event.body);
+      const { name, email, phone, workshopId, classId } = JSON.parse(event.body || '{}');
 
-      if (!name || !email || !workshopId || !workshopTitle || !price) {
+      if (!name || !email || !workshopId || !classId) {
         return {
           statusCode: 400,
           headers: { 'Access-Control-Allow-Origin': '*' },
@@ -127,22 +133,61 @@ const handler = async (event) => {
         };
       }
 
-      // Create Stripe checkout session
-      const session = await createStripeCheckout(email, workshopId, workshopTitle, price, name);
-
-      // Store pending booking; the Stripe webhook confirms it after payment
-      try {
-        await bookingsDb.createPendingBooking({
-          sessionId: session.id,
-          workshopId,
-          workshopTitle,
-          name,
-          email
-        });
-      } catch (dbError) {
-        // The webhook will still create the booking on payment, so don't block checkout
-        console.error('Could not save pending booking:', dbError.message);
+      const found = findClass(workshopId, classId);
+      if (!found || !found.price) {
+        return {
+          statusCode: 400,
+          headers: { 'Access-Control-Allow-Origin': '*' },
+          body: JSON.stringify({ success: false, error: 'That class could not be found. Please refresh the page and try again.' })
+        };
       }
+
+      const { workshop, session: cls, capacity, price } = found;
+      const classDates = cls.dates;
+
+      if (classDates[0] < new Date().toISOString().slice(0, 10)) {
+        return {
+          statusCode: 409,
+          headers: { 'Access-Control-Allow-Origin': '*' },
+          body: JSON.stringify({ success: false, error: 'This class has already started and can no longer be booked.' })
+        };
+      }
+
+      // Hold a seat (under a lock) and create the Stripe checkout session;
+      // the Stripe webhook confirms the booking after payment.
+      const result = await bookingsDb.reserveSeat(
+        {
+          dates: classDates,
+          capacity,
+          workshopId,
+          workshopTitle: workshop.title,
+          classId,
+          classLabel: cls.label,
+          name,
+          email,
+          phone
+        },
+        () => createStripeCheckout({
+          email,
+          workshopId,
+          workshopTitle: workshop.title,
+          price,
+          userName: name,
+          classId,
+          classLabel: cls.label,
+          classDates
+        })
+      );
+
+      if (result.full) {
+        return {
+          statusCode: 409,
+          headers: { 'Access-Control-Allow-Origin': '*' },
+          body: JSON.stringify({ success: false, full: true, error: 'Sorry, this class is now full. Please choose another date.' })
+        };
+      }
+
+      const session = result.session;
 
       return {
         statusCode: 200,
@@ -166,27 +211,33 @@ const handler = async (event) => {
     }
   }
 
-  // Handle GET - retrieve bookings
+  // Handle GET - seats remaining in every class, keyed "workshopId:classId"
   if (event.httpMethod === 'GET') {
-    // Get bookings for a workshop
-    const { workshop } = event.queryStringParameters || {};
-    
-    if (!workshop) {
+    try {
+      const taken = await bookingsDb.seatsTakenByDate();
+      const today = new Date().toISOString().slice(0, 10);
+      const classes = {};
+      for (const c of listClasses()) {
+        const used = Math.max(0, ...c.dates.map(d => taken[d] || 0));
+        classes[`${c.workshopId}:${c.classId}`] = {
+          remaining: Math.max(0, c.capacity - used),
+          capacity: c.capacity,
+          started: c.dates[0] < today
+        };
+      }
       return {
-        statusCode: 400,
+        statusCode: 200,
+        headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+        body: JSON.stringify({ classes })
+      };
+    } catch (error) {
+      console.error('Error loading availability:', error.message);
+      return {
+        statusCode: 500,
         headers: { 'Access-Control-Allow-Origin': '*' },
-        body: JSON.stringify({ error: 'Workshop ID required' })
+        body: JSON.stringify({ error: 'Could not load availability' })
       };
     }
-
-    const workshopBookings = (await bookingsDb.listBookings(workshop))
-      .map(b => ({ status: b.status, createdAt: b.createdAt }));
-
-    return {
-      statusCode: 200,
-      headers: { 'Access-Control-Allow-Origin': '*' },
-      body: JSON.stringify({ bookings: workshopBookings })
-    };
   }
 
   // Method not allowed

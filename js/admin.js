@@ -719,7 +719,7 @@ async function loadBookings() {
   filterSelect.innerHTML = '<option value="">All Workshops</option>';
   
   workshopsData.forEach(workshop => {
-    if (workshop.isClickable && workshop.id !== 'w3' && workshop.id !== 'w5' && workshop.id !== 'w6') {
+    if (Array.isArray(workshop.sessions) && workshop.sessions.length > 0) {
       const option = document.createElement('option');
       option.value = workshop.id;
       option.textContent = workshop.title;
@@ -770,7 +770,7 @@ function renderBookings() {
       const statusClass = booking.status === 'confirmed' ? 'style="color:green;font-weight:bold"' : '';
       
       html += `<tr style="border-bottom:1px solid #eee;hover-background:#f9f9f9">`;
-      html += `<td style="padding:0.75rem;border-right:1px solid #eee">${workshopTitle}</td>`;
+      html += `<td style="padding:0.75rem;border-right:1px solid #eee">${workshopTitle}${booking.classLabel ? `<br><small style="color:#666">${booking.classLabel}</small>` : ''}</td>`;
       html += `<td style="padding:0.75rem;border-right:1px solid #eee">${booking.name}</td>`;
       html += `<td style="padding:0.75rem;border-right:1px solid #eee;font-size:0.9rem"><a href="mailto:${booking.email}">${booking.email}</a></td>`;
       html += `<td style="padding:0.75rem;border-right:1px solid #eee" ${statusClass}>${booking.status}</td>`;

@@ -137,7 +137,7 @@ const handler = async (event) => {
         return json(200, { received: true });
       }
 
-      const { workshopId, workshopTitle, userName } = session.metadata || {};
+      const { workshopId, workshopTitle, userName, classId, classLabel, classDates } = session.metadata || {};
       if (!workshopId) {
         // Not a workshop booking — acknowledge so Stripe doesn't keep retrying.
         logEvent('INFO', 'ℹ️ [WEBHOOK] No workshopId metadata; ignoring');
@@ -154,7 +154,10 @@ const handler = async (event) => {
         workshopTitle,
         name,
         email: userEmail,
-        paymentId: session.payment_intent || null
+        paymentId: session.payment_intent || null,
+        classId,
+        classLabel,
+        classDates: classDates ? classDates.split(',').filter(Boolean) : null
       });
       logEvent('INFO', '✅ [WEBHOOK] Booking confirmed in database:', session.id);
 
@@ -167,6 +170,8 @@ const handler = async (event) => {
         sessionId: session.id,
         workshopId,
         workshopTitle,
+        classId,
+        classLabel,
         name,
         email: userEmail,
         bookingRef: session.client_reference_id || session.id
