@@ -1,0 +1,215 @@
+╔════════════════════════════════════════════════════════════════════════════════╗
+║                     BOOKING SYSTEM WORKFLOW - VISUAL GUIDE                      ║
+╚════════════════════════════════════════════════════════════════════════════════╝
+
+┌─ USER FLOW ──────────────────────────────────────────────────────────────────┐
+│                                                                                │
+│  1. User clicks "Book" on workshop.html                                       │
+│     └─→ Booking form modal opens                                              │
+│                                                                                │
+│  2. User fills in: Name, Email, Phone                                        │
+│     └─→ Clicks "Complete Enrollment & Pay"                                   │
+│                                                                                │
+│  3. Frontend calls: POST /.netlify/functions/create-booking                   │
+│     ├─ create-booking.js runs:                                                │
+│     │  ├─ Creates Stripe checkout session                                     │
+│     │  ├─ Saves booking with status: "pending_payment"                        │
+│     │  └─ Returns checkout URL                                                │
+│     └─→ Browser redirects to Stripe checkout                                  │
+│                                                                                │
+│  4. User enters card details on Stripe                                        │
+│     └─→ Clicks "Pay"                                                          │
+│                                                                                │
+│  5. Stripe processes payment                                                  │
+│     ├─ Payment succeeds                                                       │
+│     └─→ Stripe sends webhook event to Netlify                                 │
+│                                                                                │
+│  6. Browser redirected to: /workshops.html?success=true                       │
+│     └─→ Shows "Booking Confirmed!" message                                    │
+│                                                                                │
+└────────────────────────────────────────────────────────────────────────────────┘
+
+┌─ WEBHOOK FLOW (The Critical Part!) ──────────────────────────────────────────┐
+│                                                                                │
+│  STEP 1: Stripe sends webhook event                                           │
+│  ┌────────────────────────────────────────────────────────────────────┐       │
+│  │ POST https://julieannbrown.com.au/.netlify/functions/stripe-webhook       │
+│  │ Headers: Stripe-Signature: t=timestamp,v1=signature                │       │
+│  │ Body: { type: "checkout.session.completed", data: { ... } }              │
+│  └────────────────────────────────────────────────────────────────────┘       │
+│                                                                                │
+│  STEP 2: stripe-webhook.js processes                                         │
+│  ┌────────────────────────────────────────────────────────────────────┐       │
+│  │ 1. Verify signature using STRIPE_WEBHOOK_SECRET                    │       │
+│  │    ├─ Check environment variable set ✓                             │       │
+│  │    ├─ Verify signature matches ✓                                   │       │
+│  │    └─ If fails → Return 403 Forbidden                              │       │
+│  │                                                                     │       │
+│  │ 2. Parse event data                                                │       │
+│  │    ├─ Get workshopId from metadata ✓                              │       │
+│  │    ├─ Get userName from metadata ✓                                │       │
+│  │    └─ Get userEmail from session ✓                                │       │
+│  │                                                                     │       │
+│  │ 3. Update booking status                                           │       │
+│  │    ├─ Load data/bookings.json                                      │       │
+│  │    ├─ Find booking by stripeSessionId                              │       │
+│  │    ├─ Change status: "pending_payment" → "confirmed"              │       │
+│  │    └─ Save back to bookings.json                                   │       │
+│  │                                                                     │       │
+│  │ 4. Send confirmation emails                                        │       │
+│  │    ├─ Check GODADDY_PASSWORD set ✓                                │       │
+│  │    ├─ Create SMTP transporter                                      │       │
+│  │    ├─ Send email to user                                           │       │
+│  │    └─ Send email to Jules                                          │       │
+│  │                                                                     │       │
+│  │ 5. Return success                                                  │       │
+│  │    └─ Return 200 OK to Stripe                                      │       │
+│  └────────────────────────────────────────────────────────────────────┘       │
+│                                                                                │
+│  STEP 3: User gets confirmation email                                         │
+│  ┌────────────────────────────────────────────────────────────────────┐       │
+│  │ From: noreply@julieannbrown.com.au                                 │       │
+│  │ To: user@example.com                                               │       │
+│  │ Subject: Booking Confirmed - [Workshop Name]                      │       │
+│  │                                                                     │       │
+│  │ + Admin gets notification:                                         │       │
+│  │ From: noreply@julieannbrown.com.au                                 │       │
+│  │ To: jules@julieannbrown.com.au                                     │       │
+│  │ Subject: New Booking - [Workshop Name]                             │       │
+│  └────────────────────────────────────────────────────────────────────┘       │
+│                                                                                │
+│  STEP 4: Admin sees updated booking                                           │
+│  ┌────────────────────────────────────────────────────────────────────┐       │
+│  │ Go to admin.html → Class Bookings                                  │       │
+│  │                                                                     │       │
+│  │ Shows:                                                              │       │
+│  │  Workshop: [name]                                                  │       │
+│  │  Status: confirmed                                                 │       │
+│  │  Participant: [name]                                               │       │
+│  │  Email: [email]                                                    │       │
+│  └────────────────────────────────────────────────────────────────────┘       │
+│                                                                                │
+└────────────────────────────────────────────────────────────────────────────────┘
+
+╔════════════════════════════════════════════════════════════════════════════════╗
+║                           ENVIRONMENT VARIABLES REQUIRED                        ║
+╚════════════════════════════════════════════════════════════════════════════════╝
+
+For Stripe Payment Creation:
+  STRIPE_SECRET_KEY = sk_test_...        [Get from Stripe Dashboard]
+  SITE_URL = https://julieannbrown.com.au
+
+For Webhook Verification:
+  STRIPE_WEBHOOK_SECRET = whsec_...      [Get from Stripe Webhooks]
+
+For Email Sending:
+  GODADDY_EMAIL = noreply@julieannbrown.com.au
+  GODADDY_PASSWORD = ****                [Your GoDaddy email password]
+  GODADDY_SMTP_HOST = smtp.godaddy.com
+  GODADDY_SMTP_PORT = 465
+
+
+╔════════════════════════════════════════════════════════════════════════════════╗
+║                         COMMON FAILURE POINTS                                   ║
+╚════════════════════════════════════════════════════════════════════════════════╝
+
+❌ Payment succeeds but webhook doesn't update booking:
+   └─ Likely: STRIPE_WEBHOOK_SECRET not set or wrong
+   └─ Check: Netlify logs → "Invalid Stripe signature"
+   └─ Fix: Update STRIPE_WEBHOOK_SECRET in Netlify environment
+
+❌ Webhook updates booking but emails don't send:
+   └─ Likely: GODADDY_PASSWORD not set or wrong
+   └─ Check: Netlify logs → "GODADDY_PASSWORD not configured"
+   └─ Fix: Update GODADDY_PASSWORD in Netlify environment
+
+❌ No webhook event at all:
+   └─ Likely: Webhook URL not configured in Stripe dashboard
+   └─ Check: Stripe Dashboard → Developers → Webhooks (empty list?)
+   └─ Fix: Add webhook endpoint at Stripe:
+        URL: https://julieannbrown.com.au/.netlify/functions/stripe-webhook
+        Events: checkout.session.completed, checkout.session.expired
+
+❌ Webhook says "Failed" in Stripe:
+   └─ Likely: Environment variable missing, Netlify returns error
+   └─ Check: Netlify logs → Look for ❌ error message
+   └─ Fix: Add missing environment variable to Netlify
+
+
+╔════════════════════════════════════════════════════════════════════════════════╗
+║                           TESTING CHECKLIST                                     ║
+╚════════════════════════════════════════════════════════════════════════════════╝
+
+Before Testing:
+  ☐ All environment variables set in Netlify Dashboard
+  ☐ Code deployed to Netlify (git push)
+  ☐ Build completed (wait 2-3 min)
+
+Testing:
+  ☐ Go to workshops.html
+  ☐ Click "Book" on any class
+  ☐ Fill in test details (Name, Email, Phone)
+  ☐ Click "Complete Enrollment & Pay"
+  ☐ Use test card: 4242 4242 4242 4242
+  ☐ Expiry: Any future date (e.g., 12/25)
+  ☐ CVC: Any 3 digits (e.g., 123)
+  ☐ Click "Pay"
+  ☐ Note the time
+
+Verification:
+  ☐ Check Netlify logs within 10 seconds (should see webhook event)
+  ☐ Refresh admin.html → Check booking status (should be "confirmed")
+  ☐ Check email within 30 seconds (inbox and spam folder)
+  ☐ Verify booking appears in admin Class Bookings
+
+Expected Results:
+  ✅ Redirect to success page immediately
+  ✅ Webhook event in logs within 10 seconds
+  ✅ Booking status changes to "confirmed"
+  ✅ Emails received within 30 seconds
+
+
+╔════════════════════════════════════════════════════════════════════════════════╗
+║                           HOW TO DEBUG ISSUES                                   ║
+╚════════════════════════════════════════════════════════════════════════════════╝
+
+Step 1: Check Netlify Function Logs
+  → Netlify Dashboard → Functions → stripe-webhook → Logs
+  → Look for messages starting with 🔔 📦 ✅ ❌
+  → ❌ messages show exactly what failed
+
+Step 2: Check Stripe Webhook Status
+  → Stripe Dashboard → Developers → Webhooks
+  → Click your endpoint
+  → Find your test payment event
+  → Check if it shows ✅ Sent or ❌ Failed
+  → Click event to see response
+
+Step 3: Verify Booking Was Created
+  → Check Netlify logs for "create-booking" function
+  → Should show "Booking created for workshop: w1-..."
+  → If not, payment isn't reaching Netlify
+
+Step 4: Test Email Manually
+  → Try logging into noreply@julieannbrown.com.au
+  → Use Thunderbird or Outlook with SMTP
+  → If manual login fails, password is wrong
+
+
+╔════════════════════════════════════════════════════════════════════════════════╗
+║                         WHAT IMPROVED LOGGING SHOWS                             ║
+╚════════════════════════════════════════════════════════════════════════════════╝
+
+Successful webhook flow shows:
+  🔔 Webhook received
+  ✅ Webhook signature verified
+  📦 Processing Stripe event: checkout.session.completed
+  💳 Payment completed for session: cs_test_xxx
+  ✏️ Updated existing booking at index 0
+  💾 Bookings saved successfully
+  📧 Attempting to send confirmation emails
+  ✅ User confirmation email sent
+  ✅ Jules notification email sent
+  ✅ Booking workflow completed
+
+This tells you exactly where it succeeded or failed!
