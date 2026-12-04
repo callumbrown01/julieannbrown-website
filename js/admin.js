@@ -699,9 +699,13 @@ let currentBookingsFilter = '';
 
 async function loadBookings() {
   try {
-    const res = await fetch('data/bookings.json');
+    const res = await fetch(`${API_BASE}/admin-bookings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: adminPassword })
+    });
     if (res.ok) {
-      bookingsData = await res.json();
+      bookingsData = (await res.json()).bookings || {};
     } else {
       bookingsData = {};
     }
