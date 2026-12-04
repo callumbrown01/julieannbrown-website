@@ -1,7 +1,7 @@
 import { fromLambda } from '../../lib/lambda-adapter.mjs';
 // Returns all bookings for the admin panel. Requires the admin password.
 import crypto from 'crypto';
-import bookingsDb from '../../lib/bookings-db.js';
+import bookingsDb from '../../lib/bookings-db.mjs';
 
 const ADMIN_PASSWORD_HASH = 'c9374488070ef72bbc2b6a766efe60e2af03f27ac5d09d3e0fee87337a6ef928';
 
