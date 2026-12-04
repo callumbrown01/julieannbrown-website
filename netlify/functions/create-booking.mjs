@@ -43,7 +43,7 @@ async function createStripeCheckout({ email, workshopId, workshopTitle, price, u
     cancel_url: `${siteUrl}/workshops.html?cancelled=true`,
     customer_email: email,
     client_reference_id: `${workshopId}-${classId}-${Date.now()}`,
-    // Short expiry so an abandoned checkout releases its seat quickly
+    // Short expiry so abandoned checkouts don't linger
     expires_at: Math.floor(Date.now() / 1000) + 31 * 60,
     metadata: {
       workshopId: workshopId,
@@ -153,8 +153,9 @@ const handler = async (event) => {
         };
       }
 
-      // Hold a seat (under a lock) and create the Stripe checkout session;
-      // the Stripe webhook confirms the booking after payment.
+      // Check there is a paid place left and create the Stripe checkout
+      // session. The place is only taken once the Stripe webhook confirms
+      // payment.
       const result = await bookingsDb.reserveSeat(
         {
           dates: classDates,
