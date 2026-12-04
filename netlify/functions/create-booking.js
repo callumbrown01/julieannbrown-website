@@ -1,39 +1,5 @@
 const https = require('https');
-const fs = require('fs');
-const path = require('path');
-
-const BOOKINGS_FILE = path.join(__dirname, '../../data/bookings.json');
-
-// Ensure bookings file exists
-function ensureBookingsFile() {
-  try {
-    if (!fs.existsSync(BOOKINGS_FILE)) {
-      fs.writeFileSync(BOOKINGS_FILE, JSON.stringify({}), 'utf-8');
-    }
-  } catch (error) {
-    console.error('Error ensuring bookings file:', error);
-  }
-}
-
-// Get all bookings
-function getBookings() {
-  ensureBookingsFile();
-  try {
-    return JSON.parse(fs.readFileSync(BOOKINGS_FILE, 'utf-8'));
-  } catch {
-    return {};
-  }
-}
-
-// Save bookings
-function saveBookings(bookings) {
-  ensureBookingsFile();
-  try {
-    fs.writeFileSync(BOOKINGS_FILE, JSON.stringify(bookings, null, 2), 'utf-8');
-  } catch (error) {
-    console.error('Error saving bookings:', error);
-  }
-}
+const bookingsDb = require('../../lib/bookings-db');
 
 // Convert nested object to Stripe form-encoded format
 function encodeStripePayload(obj, prefix = '') {
@@ -163,24 +129,19 @@ exports.handler = async (event) => {
       // Create Stripe checkout session
       const session = await createStripeCheckout(email, workshopId, workshopTitle, price, name);
 
-      // Store temporary booking (pending payment)
-      const bookings = getBookings();
-      if (!bookings[workshopId]) {
-        bookings[workshopId] = [];
+      // Store pending booking; the Stripe webhook confirms it after payment
+      try {
+        await bookingsDb.createPendingBooking({
+          sessionId: session.id,
+          workshopId,
+          workshopTitle,
+          name,
+          email
+        });
+      } catch (dbError) {
+        // The webhook will still create the booking on payment, so don't block checkout
+        console.error('Could not save pending booking:', dbError.message);
       }
-
-      const booking = {
-        id: session.id,
-        name: name,
-        email: email,
-        status: 'pending_payment',
-        stripeSessionId: session.id,
-        createdAt: new Date().toISOString(),
-        workshopTitle: workshopTitle
-      };
-
-      bookings[workshopId].push(booking);
-      saveBookings(bookings);
 
       return {
         statusCode: 200,
@@ -217,8 +178,8 @@ exports.handler = async (event) => {
       };
     }
 
-    const bookings = getBookings();
-    const workshopBookings = bookings[workshop] || [];
+    const workshopBookings = (await bookingsDb.listBookings(workshop))
+      .map(b => ({ status: b.status, createdAt: b.createdAt }));
 
     return {
       statusCode: 200,

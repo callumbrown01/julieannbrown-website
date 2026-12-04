@@ -1,5 +1,6 @@
 const crypto = require('crypto');
-const https = require('https');
+const bookingsDb = require('../../lib/bookings-db');
+const { sendBookingEmails } = require('../../lib/mailer');
 
 // Helper function for better logging
 function logEvent(level, message, data = '') {
@@ -14,6 +15,10 @@ function logEvent(level, message, data = '') {
 }
 
 logEvent('INFO', '🔔 [WEBHOOK] Module loaded');
+
+function json(statusCode, body) {
+  return { statusCode, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+}
 
 // Verify the Stripe-Signature header
 function verifyStripeSignature(rawBody, header, secret) {
@@ -56,122 +61,6 @@ function verifyStripeSignature(rawBody, header, secret) {
   } catch (error) {
     logEvent('ERROR', '❌ [WEBHOOK] Signature verification error:', error.message);
     return false;
-  }
-}
-
-// Process enrollment - placeholder for next steps
-async function processEnrollment(bookingData) {
-  logEvent('INFO', '🎓 [ENROLLMENT] Starting enrollment process');
-  logEvent('INFO', '🎓 [ENROLLMENT] Booking data received:', JSON.stringify(bookingData));
-  
-  try {
-    // TODO: Add enrollment processing steps here
-    // This could include:
-    // - Sending confirmation email
-    // - Creating user account
-    // - Updating class roster
-    // - Sending calendar invite
-    // - Other business logic
-    
-    logEvent('INFO', '✅ [ENROLLMENT] Placeholder function called successfully');
-    return true;
-  } catch (error) {
-    logEvent('ERROR', '❌ [ENROLLMENT] Error in enrollment process:', error.message);
-    throw error;
-  }
-}
-
-// Save booking via admin API (same method used by admin.js)
-async function saveBookingToGithub(bookingData) {
-  const githubToken = process.env.GITHUB_TOKEN;
-  if (!githubToken) {
-    logEvent('WARN', '⚠️ [WEBHOOK] GITHUB_TOKEN not set - skipping GitHub save');
-    return;
-  }
-
-  try {
-    // Set a timeout for GitHub operations
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 10000);
-
-    // Get current bookings.json from GitHub
-    const getResponse = await fetch(
-      'https://api.github.com/repos/callumbrown01/julieannbrown-website/contents/data/bookings.json',
-      {
-        signal: controller.signal,
-        headers: {
-          'Authorization': `token ${githubToken}`,
-          'Accept': 'application/vnd.github.v3+json'
-        }
-      }
-    );
-
-    if (!getResponse.ok) {
-      logEvent('ERROR', '❌ [WEBHOOK] GitHub fetch failed:', getResponse.status);
-      clearTimeout(timeoutId);
-      return;
-    }
-
-    const currentFile = await getResponse.json();
-    const currentBookings = JSON.parse(Buffer.from(currentFile.content, 'base64').toString());
-    
-    // Merge new booking
-    const workshopId = bookingData.workshopId;
-    if (!currentBookings[workshopId]) {
-      currentBookings[workshopId] = [];
-    }
-    
-    // Add or update booking
-    const bookingIndex = currentBookings[workshopId].findIndex(
-      b => b.stripeSessionId === bookingData.stripeSessionId
-    );
-    
-    if (bookingIndex !== -1) {
-      currentBookings[workshopId][bookingIndex] = bookingData;
-      logEvent('INFO', '💾 [WEBHOOK] Updated existing booking');
-    } else {
-      currentBookings[workshopId].push(bookingData);
-      logEvent('INFO', '💾 [WEBHOOK] Added new booking');
-    }
-
-    // Save updated bookings.json
-    const saveResponse = await fetch(
-      'https://api.github.com/repos/callumbrown01/julieannbrown-website/contents/data/bookings.json',
-      {
-        method: 'PUT',
-        signal: controller.signal,
-        headers: {
-          'Authorization': `token ${githubToken}`,
-          'Accept': 'application/vnd.github.v3+json',
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          message: `Webhook: Booking confirmed for ${bookingData.workshopTitle} - ${bookingData.name}`,
-          content: Buffer.from(JSON.stringify(currentBookings, null, 2)).toString('base64'),
-          sha: currentFile.sha,
-          committer: {
-            name: 'Stripe Webhook Bot',
-            email: 'noreply@julieannbrown.com.au'
-          }
-        })
-      }
-    );
-
-    clearTimeout(timeoutId);
-
-    if (!saveResponse.ok) {
-      const errorText = await saveResponse.text();
-      logEvent('ERROR', '❌ [WEBHOOK] GitHub save failed:', saveResponse.status + ' ' + errorText);
-      return;
-    }
-
-    logEvent('INFO', '✅ [WEBHOOK] Booking saved to GitHub');
-  } catch (error) {
-    if (error.name === 'AbortError') {
-      logEvent('ERROR', '❌ [WEBHOOK] GitHub operation timeout');
-    } else {
-      logEvent('ERROR', '❌ [WEBHOOK] Error saving to GitHub:', error.message);
-    }
   }
 }
 
@@ -226,58 +115,70 @@ exports.handler = async (event) => {
     }
 
     // Parse the event
-    const stripeEvent = JSON.parse(event.body);
+    const stripeEvent = JSON.parse(rawBody.toString('utf8'));
     logEvent('INFO', '📦 [WEBHOOK] Event type:', stripeEvent.type);
 
-    if (stripeEvent.type === 'checkout.session.completed') {
-      const session = stripeEvent.data.object;
-      logEvent('INFO', '💳 [WEBHOOK] Payment completed:', session.id);
-      
+    const session = stripeEvent.data && stripeEvent.data.object;
+
+    if (
+      stripeEvent.type === 'checkout.session.completed' ||
+      stripeEvent.type === 'checkout.session.async_payment_succeeded'
+    ) {
+      logEvent('INFO', '💳 [WEBHOOK] Checkout completed:', session.id);
+
+      if (stripeEvent.type === 'checkout.session.completed' && session.payment_status === 'unpaid') {
+        logEvent('INFO', '⏳ [WEBHOOK] Payment still pending; waiting for async_payment_succeeded');
+        return json(200, { received: true });
+      }
+
       const { workshopId, workshopTitle, userName } = session.metadata || {};
-      const userEmail = session.customer_email;
-
-      logEvent('INFO', '💳 [WEBHOOK] Workshop:', workshopId);
-      logEvent('INFO', '💳 [WEBHOOK] User:', userName + ' <' + userEmail + '>');
-
-      if (!workshopId || !userName) {
-        logEvent('WARN', '❌ [WEBHOOK] Missing metadata');
-        return { 
-          statusCode: 400, 
-          body: JSON.stringify({ error: 'Missing metadata' }),
-          headers: { 'Content-Type': 'application/json' }
-        };
+      if (!workshopId) {
+        // Not a workshop booking — acknowledge so Stripe doesn't keep retrying.
+        logEvent('INFO', 'ℹ️ [WEBHOOK] No workshopId metadata; ignoring');
+        return json(200, { received: true, ignored: true });
       }
 
-      // Create booking data
-      const bookingData = {
-        id: session.id,
-        name: userName,
+      const userEmail = session.customer_email || (session.customer_details && session.customer_details.email) || null;
+      const name = userName || (session.customer_details && session.customer_details.name) || 'Guest';
+
+      // 1. Record the confirmed booking (shows in the admin panel)
+      await bookingsDb.confirmBooking({
+        sessionId: session.id,
+        workshopId,
+        workshopTitle,
+        name,
         email: userEmail,
-        status: 'confirmed',
-        stripeSessionId: session.id,
-        createdAt: new Date().toISOString(),
-        confirmedAt: new Date().toISOString(),
-        stripePaymentId: session.payment_intent,
-        workshopTitle: workshopTitle,
-        workshopId: workshopId
-      };
-      
-      // Call enrollment function
-      try {
-        await processEnrollment(bookingData);
-        logEvent('INFO', '✅ [WEBHOOK] Enrollment initiated');
-      } catch (error) {
-        logEvent('ERROR', '⚠️ [WEBHOOK] Enrollment failed:', error.message);
-      }
-      
-      // Save booking to GitHub (fire and forget - don't block webhook response)
-      saveBookingToGithub(bookingData).catch(err => {
-        logEvent('WARN', '⚠️ [WEBHOOK] Background save failed:', err.message);
+        paymentId: session.payment_intent || null
       });
+      logEvent('INFO', '✅ [WEBHOOK] Booking confirmed in database:', session.id);
 
-      logEvent('INFO', '✅ [WEBHOOK] Webhook processed successfully');
-    } else if (stripeEvent.type === 'checkout.session.expired') {
-      logEvent('INFO', '⏱️ [WEBHOOK] Session expired:', stripeEvent.data.object.id);
+      // 2. Send confirmation + admin emails (only once, even if Stripe retries)
+      if (await bookingsDb.claimEmailSend(session.id)) {
+        try {
+          const totalParticipants = await bookingsDb.countConfirmed(workshopId);
+          await sendBookingEmails({
+            userName: name,
+            userEmail,
+            workshopTitle: workshopTitle || workshopId,
+            bookingRef: session.client_reference_id || session.id,
+            totalParticipants
+          });
+          logEvent('INFO', '✅ [WEBHOOK] Booking emails sent');
+        } catch (emailError) {
+          // Release the claim and return 500 so Stripe retries the emails later.
+          await bookingsDb.releaseEmailSend(session.id);
+          logEvent('ERROR', '❌ [EMAIL] Send failed:', `${emailError.code || ''} ${emailError.responseCode || ''} ${emailError.message}`);
+          return json(500, { error: 'Booking saved but email failed; Stripe will retry' });
+        }
+      } else {
+        logEvent('INFO', 'ℹ️ [WEBHOOK] Emails already sent for this booking');
+      }
+    } else if (
+      stripeEvent.type === 'checkout.session.expired' ||
+      stripeEvent.type === 'checkout.session.async_payment_failed'
+    ) {
+      await bookingsDb.markExpired(session.id);
+      logEvent('INFO', '⏱️ [WEBHOOK] Booking marked expired:', session.id);
     } else {
       logEvent('INFO', 'ℹ️ [WEBHOOK] Event ignored (type: ' + stripeEvent.type + ')');
     }
