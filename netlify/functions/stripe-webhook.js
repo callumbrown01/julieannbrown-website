@@ -57,17 +57,17 @@ async function sendBookingEmails(userName, userEmail, workshopTitle, workshopId,
   const fromPassword = process.env.GODADDY_PASSWORD;
 
   if (!fromPassword) {
-    console.warn('⚠️ GODADDY_PASSWORD not configured - skipping email (ADD to Netlify environment variables)');
+    console.log('⚠️ [EMAIL] GODADDY_PASSWORD not configured - skipping emails');
     return false;
   }
 
   if (!fromEmail) {
-    console.error('❌ GODADDY_EMAIL not configured');
+    console.error('❌ [EMAIL] GODADDY_EMAIL not configured');
     return false;
   }
 
   try {
-    console.log(`📧 Creating email transporter for: ${fromEmail} (host: ${smtpHost}:${smtpPort})`);
+    console.log(`📧 [EMAIL] Setting up transporter for ${fromEmail}`);
     
     const transporter = nodemailer.createTransport({
       host: smtpHost,
@@ -79,10 +79,7 @@ async function sendBookingEmails(userName, userEmail, workshopTitle, workshopId,
       }
     });
 
-    // Verify connection
-    console.log(`🔗 Verifying SMTP connection...`);
-    await transporter.verify();
-    console.log(`✅ SMTP connection verified`);
+    console.log(`📧 [EMAIL] Transporter created`);
 
     const julesEmail = 'jules@julieannbrown.com.au';
 
@@ -119,7 +116,7 @@ async function sendBookingEmails(userName, userEmail, workshopTitle, workshopId,
     `;
 
     // Send email to user
-    console.log(`📮 Sending confirmation email to user: ${userEmail}`);
+    console.log(`📮 [EMAIL] Sending to user: ${userEmail}`);
     await transporter.sendMail({
       from: fromEmail,
       to: userEmail,
@@ -127,10 +124,10 @@ async function sendBookingEmails(userName, userEmail, workshopTitle, workshopId,
       html: userEmailContent,
       replyTo: julesEmail
     });
-    console.log(`✅ User confirmation email sent`);
+    console.log(`✅ [EMAIL] User email sent`);
 
     // Send email to Jules
-    console.log(`📮 Sending notification email to Jules: ${julesEmail}`);
+    console.log(`📮 [EMAIL] Sending to Jules: ${julesEmail}`);
     await transporter.sendMail({
       from: fromEmail,
       to: julesEmail,
@@ -138,19 +135,21 @@ async function sendBookingEmails(userName, userEmail, workshopTitle, workshopId,
       html: julesEmailContent,
       replyTo: userEmail
     });
-    console.log(`✅ Jules notification email sent`);
+    console.log(`✅ [EMAIL] Jules email sent`);
     
     return true;
   } catch (error) {
-    console.error(`❌ Error sending booking emails: ${error.message}`);
-    console.error(`   Full error: ${JSON.stringify(error)}`);
+    console.error(`❌ [EMAIL] Error: ${error.message}`);
     return false;
   }
 }
 
 exports.handler = async (event) => {
+  console.log('🔔 [WEBHOOK] Request received');
+  
   // Only accept POST requests
   if (event.httpMethod !== 'POST') {
+    console.log(`🔔 [WEBHOOK] Wrong method: ${event.httpMethod}`);
     return {
       statusCode: 405,
       body: JSON.stringify({ error: 'Method not allowed' })
@@ -158,13 +157,16 @@ exports.handler = async (event) => {
   }
 
   try {
+    console.log('🔔 [WEBHOOK] Starting webhook processing');
+    
     const signature = event.headers['stripe-signature'];
     const secret = process.env.STRIPE_WEBHOOK_SECRET;
 
-    console.log(`🔔 Webhook received. Signature present: ${!!signature}, Secret configured: ${!!secret}`);
+    console.log(`🔔 [WEBHOOK] Signature header present: ${!!signature}`);
+    console.log(`🔔 [WEBHOOK] STRIPE_WEBHOOK_SECRET configured: ${!!secret}`);
 
     if (!signature) {
-      console.error('❌ Missing Stripe signature header');
+      console.error('❌ [WEBHOOK] Missing Stripe signature header');
       return {
         statusCode: 400,
         body: JSON.stringify({ error: 'Missing stripe-signature header' })
@@ -172,52 +174,55 @@ exports.handler = async (event) => {
     }
 
     if (!secret) {
-      console.error('❌ STRIPE_WEBHOOK_SECRET not configured in Netlify environment variables');
+      console.error('❌ [WEBHOOK] STRIPE_WEBHOOK_SECRET not configured');
       return {
         statusCode: 400,
-        body: JSON.stringify({ error: 'Webhook secret not configured. Add STRIPE_WEBHOOK_SECRET to Netlify environment variables.' })
+        body: JSON.stringify({ error: 'Webhook secret not configured' })
       };
     }
 
+    console.log('🔔 [WEBHOOK] Verifying signature...');
     // Verify webhook signature
     if (!verifyStripeWebhook(event.body, signature, secret)) {
-      console.error('❌ Invalid Stripe signature - webhook verification failed');
+      console.error('❌ [WEBHOOK] Signature verification failed');
       return {
         statusCode: 403,
         body: JSON.stringify({ error: 'Invalid signature' })
       };
     }
 
-    console.log('✅ Webhook signature verified');
+    console.log('✅ [WEBHOOK] Signature verified');
 
     const stripeEvent = JSON.parse(event.body);
     const eventType = stripeEvent.type;
 
-    console.log(`📦 Processing Stripe event: ${eventType}`);
+    console.log(`📦 [WEBHOOK] Processing event type: ${eventType}`);
 
     // Handle payment success
     if (eventType === 'checkout.session.completed') {
+      console.log('💳 [WEBHOOK] Payment completed event detected');
+      
       const session = stripeEvent.data.object;
       const { workshopId, workshopTitle, userName } = session.metadata || {};
       const userEmail = session.customer_email;
 
-      console.log(`💳 Payment completed for session: ${session.id}`);
-      console.log(`   Workshop ID: ${workshopId}, User: ${userName}, Email: ${userEmail}`);
+      console.log(`💳 [WEBHOOK] Session: ${session.id}`);
+      console.log(`💳 [WEBHOOK] Workshop: ${workshopId}, User: ${userName}`);
 
       if (!workshopId || !userName) {
-        console.error('❌ Missing required metadata - workshopId or userName not in session metadata');
+        console.error('❌ [WEBHOOK] Missing metadata - workshopId or userName');
         return {
           statusCode: 400,
-          body: JSON.stringify({ error: 'Missing workshop info in metadata' })
+          body: JSON.stringify({ error: 'Missing metadata' })
         };
       }
 
       // Update booking status to confirmed
+      console.log('💾 [WEBHOOK] Loading bookings...');
       const bookings = getBookings();
       
       if (!bookings[workshopId]) {
-        console.warn(`⚠️ Workshop ID ${workshopId} not found in bookings`);
-        // Create the workshop booking array if it doesn't exist
+        console.log(`💾 [WEBHOOK] Creating new workshop entry: ${workshopId}`);
         bookings[workshopId] = [];
       }
 
@@ -225,11 +230,11 @@ exports.handler = async (event) => {
         b => b.stripeSessionId === session.id
       );
 
+      console.log(`💾 [WEBHOOK] Found booking at index: ${bookingIndex}`);
+
       if (bookingIndex === -1) {
-        console.warn(`⚠️ Stripe session ${session.id} not found in existing bookings for ${workshopId}`);
-        console.log(`   Creating new booking entry for this session`);
+        console.log(`💾 [WEBHOOK] Creating new booking entry`);
         
-        // Create a new booking entry if the session wasn't found
         bookings[workshopId].push({
           id: session.id,
           name: userName,
@@ -242,52 +247,49 @@ exports.handler = async (event) => {
           workshopTitle: workshopTitle
         });
       } else {
-        // Update existing booking
+        console.log(`💾 [WEBHOOK] Updating existing booking at index ${bookingIndex}`);
         bookings[workshopId][bookingIndex].status = 'confirmed';
         bookings[workshopId][bookingIndex].confirmedAt = new Date().toISOString();
         bookings[workshopId][bookingIndex].stripePaymentId = session.payment_intent;
-        
-        console.log(`✏️ Updated existing booking at index ${bookingIndex}`);
       }
 
       // Save bookings to file
-      try {
-        saveBookings(bookings);
-        console.log(`💾 Bookings saved successfully`);
-      } catch (saveError) {
-        console.error(`❌ Error saving bookings: ${saveError.message}`);
-        throw saveError;
-      }
+      console.log('💾 [WEBHOOK] Saving bookings...');
+      saveBookings(bookings);
+      console.log('✅ [WEBHOOK] Bookings saved');
 
-      // Send confirmation emails directly
+      // Send confirmation emails - but don't crash if it fails
       const totalParticipants = bookings[workshopId].filter(b => b.status === 'confirmed').length;
       
-      console.log(`📧 Attempting to send confirmation emails (${totalParticipants} total confirmed)`);
+      console.log(`📧 [WEBHOOK] Sending emails (${totalParticipants} confirmed)`);
       
-      const emailSent = await sendBookingEmails(
-        userName,
-        userEmail,
-        workshopTitle,
-        workshopId,
-        totalParticipants
-      );
+      try {
+        const emailSent = await sendBookingEmails(
+          userName,
+          userEmail,
+          workshopTitle,
+          workshopId,
+          totalParticipants
+        );
 
-      if (emailSent) {
-        console.log(`✅ Emails sent successfully for booking: ${workshopId} - ${userName}`);
-      } else {
-        console.warn(`⚠️ Email sending failed or was skipped for booking: ${workshopId} - ${userName}`);
-        console.warn(`   This may be because GODADDY_PASSWORD is not configured`);
+        if (emailSent) {
+          console.log(`✅ [WEBHOOK] Emails sent`);
+        } else {
+          console.log(`⚠️ [WEBHOOK] Email skipped - credentials missing`);
+        }
+      } catch (emailError) {
+        console.error(`⚠️ [WEBHOOK] Email error (continuing anyway): ${emailError.message}`);
       }
 
-      console.log(`✅ Booking workflow completed for ${workshopId}: ${userName}`);
+      console.log(`✅ [WEBHOOK] Webhook completed successfully`);
     }
 
     // Handle payment failure
     if (eventType === 'checkout.session.expired') {
+      console.log('⏱️ [WEBHOOK] Session expired event');
+      
       const session = stripeEvent.data.object;
       const { workshopId } = session.metadata || {};
-
-      console.log(`⏱️ Checkout session expired: ${session.id} for workshop ${workshopId}`);
 
       if (workshopId) {
         const bookings = getBookings();
@@ -299,20 +301,20 @@ exports.handler = async (event) => {
           if (bookingIndex !== -1) {
             bookings[workshopId][bookingIndex].status = 'payment_expired';
             saveBookings(bookings);
-            console.log(`✅ Payment expired status saved for booking: ${workshopId}`);
+            console.log(`✅ [WEBHOOK] Marked as expired`);
           }
         }
       }
     }
 
-    console.log(`✅ Webhook processed successfully`);
+    console.log('✅ [WEBHOOK] Done');
     return {
       statusCode: 200,
       body: JSON.stringify({ received: true })
     };
   } catch (error) {
-    console.error(`❌ Webhook error: ${error.message}`);
-    console.error(`   Stack: ${error.stack}`);
+    console.error(`❌ [WEBHOOK] ERROR: ${error.message}`);
+    console.error(`❌ [WEBHOOK] Stack: ${error.stack}`);
     return {
       statusCode: 500,
       body: JSON.stringify({ error: error.message })
