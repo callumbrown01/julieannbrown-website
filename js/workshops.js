@@ -147,8 +147,7 @@ function openWorkshopInfo(workshopId, preselectClassId) {
       let status;
       if (a.started) status = 'Booking closed';
       else if (a.full) status = 'Full';
-      else if (!availabilityLoaded) status = `Max ${a.capacity} participants`;
-      else status = `${a.remaining} of ${a.capacity} places left`;
+      else status = 'Available';
       html += `
         <button type="button" class="class-option${a.bookable ? '' : ' is-full'}" data-class-id="${escapeHtml(cls.id)}"
           ${a.bookable ? '' : 'disabled aria-disabled="true"'} onclick="selectClass('${escapeHtml(cls.id)}')">
