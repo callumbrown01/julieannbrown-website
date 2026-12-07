@@ -50,7 +50,7 @@
   {
     "id": "w2",
     "title": "Still Life Oil Painting",
-    "image": "/images/paintings/KingsTable_main.jpeg",
+    "image": "https://res.cloudinary.com/fqtug4al/image/upload/v1785381491/gallery/p6nykukhkwzil9xb1kkr.jpg",
     "isClickable": true,
     "maxParticipants": 4,
     "priceAUD": 340,
@@ -98,7 +98,7 @@
     "isPlaceholder": true,
     "modalContent": {
       "title": "Create Your Own Workshop",
-      "description": "Julie-Ann can tailor a class to your requirements with a minimum of four participants.\n\nIf you're curious about stoking your artistic talent and have some time on your hands email her to start planning!"
+      "description": "Julie-Ann can customise a class to your requirements with a minimum of four participants.\n\nIf you're curious about stoking your artistic talent and have some time on your hands email her to start planning!"
     }
   },
   {

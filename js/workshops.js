@@ -77,7 +77,7 @@ function renderWorkshops() {
   container.innerHTML = '';
 
   if (workshopsData.length === 0) {
-    container.innerHTML = '<p class="no-workshops">No workshops available at the moment. Check back soon!</p>';
+    container.innerHTML = '<p class="no-workshops">No workshops available at the moment. Check back later!</p>';
     return;
   }
 
@@ -310,7 +310,7 @@ async function submitEnrolForm(e) {
 // ─── EMAIL MODAL ───────────────────────────────────────────────────
 function openEmailModal() {
   // Placeholder for email functionality
-  window.location.href = 'mailto:julie@julieannbrown.com';
+  window.location.href = 'mailto:jules@julieannbrown.com.au';
 }
 
 // ─── TERMS MODAL ───────────────────────────────────────────────────
@@ -329,7 +329,8 @@ function openTermsModal(e) {
     <p>Video recording is prohibited for the duration of the workshops.</p>
     
     <h3>Securing Your Place</h3>
-    <p>Your place is secured in the selected class or workshop upon full payment. You will receive confirmation and further details via email within the 24 hours after booking.</p>
+    <p>Your place is secured in the selected class or workshop upon full payment.</p>
+    <p>You will receive confirmation and further details via email within 24 hours after booking.</p>
     
     <h3>Cancellation Policy</h3>
     <p>My aim is to help you achieve your painting goals so please consider alternative dates prior to cancelling.</p>
@@ -355,6 +356,9 @@ function openTermsModal(e) {
       <li>Tea, coffee, rainwater and access to the biscuit tin provided</li>
       <li>Lunch must be brought with you. Food can be stored in the studio fridge and there is a microwave available for use</li>
     </ul>
+    
+    <h3>Gift Card Validation</h3>
+    <p>Gift cards do not expire and are valid for two years at the purchase price however prices may increase thereafter.</p>
   `;
 
   // Create and show a modal with terms

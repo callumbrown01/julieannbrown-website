@@ -1672,8 +1672,8 @@ footer {
   padding-left: max(2rem, env(safe-area-inset-left));
   padding-right: max(2rem, env(safe-area-inset-right));
   padding-bottom: max(3rem, env(safe-area-inset-bottom));
-  background: #31729b;
-  color: #fff;
+  background: #fafafa;
+  color: #615f55;
   font-size: 0.8rem;
   letter-spacing: 0.05em;
   animation: slideUp 1s ease-out;
@@ -2499,9 +2499,9 @@ footer p {
 }
 
 .class-option.selected {
-  border-color: #a0522d;
+  border-color: #31729b;
   background: #f8efe9;
-  box-shadow: inset 0 0 0 1px #a0522d;
+  box-shadow: inset 0 0 0 1px #31729b;
 }
 
 .class-option-status {
